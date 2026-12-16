@@ -93,6 +93,7 @@ Dans `core/seo_formatter.py`, le module d'export génère deux types de sorties 
 camerounmaison-amenities/
 ├── CAHIER_DES_CHARGES.md       # Ce document (Source de Vérité maintenue à jour)
 ├── app.py                      # Interface principale Streamlit
+├── launch.py                   # Lanceur Python (sélection auto du port libre >= 8502)
 ├── requirements.txt            # Dépendances Python exactes
 ├── install.bat                 # Script Windows d'installation (venv + playwright install chromium)
 ├── run.bat                     # Script Windows de lancement en un clic
@@ -129,3 +130,4 @@ camerounmaison-amenities/
 * **v1.0.1 (2026-12-16) :** Modernisation Streamlit 1.68 (`width="stretch"`, icônes Material Symbols, thème `.streamlit/config.toml`), fermeture explicite des connexions SQLite sur Windows (`@contextmanager`), et affinage du parseur DOM Google Maps (filtrage des notes avec espaces insécables fines `\u202f` pour séparer proprement `categorie` et `adresse_ou_repere`).
 * **v1.0.2 (2026-12-16) :** Détection automatique d'un port libre à partir de `8502` dans `run.bat` afin d'éviter tout conflit avec une autre application Streamlit active sur `http://localhost:8501/`.
 * **v1.0.3 (2026-12-16) :** Initialisation du dépôt Git et ajout des règles locales permanentes de synchronisation GitHub obligatoire (`.agents/rules/github-sync.md` et `GEMINI.md`).
+* **v1.0.4 (2026-12-16) :** Correction du bug de guillemets `cmd.exe` dans `run.bat` via l'introduction du lanceur Python dédié `launch.py` (détection fiable du port libre à partir de `8502` et maintien de la fenêtre en cas d'erreur).
