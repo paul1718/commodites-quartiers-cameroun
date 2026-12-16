@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+data/cache_commodites.db
+data/cache_commodites.db-wal
+data/cache_commodites.db-shm
+.env
+.env.local

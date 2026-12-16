@@ -1,0 +1,131 @@
+# Cahier des Charges & Spécifications Techniques : CamerounMaison Amenities Extractor
+
+> **DIRECTIVE SYSTÈME POUR ANTIGRAVITY (MAINTENANCE DOCUMENTAIRE) :**
+> Ce document constitue la référence officielle (Source de Vérité) du projet. À **chaque nouvelle mise à jour, ajout de fonctionnalité, correction de bug ou modification d'architecture** effectuée sur le code, **tu dois obligatoirement mettre à jour ce fichier Markdown (`CAHIER_DES_CHARGES.md`)** à la racine du projet et incrémenter le journal des versions (Section 6) afin qu'il reste toujours 100 % synchronisé avec l'état réel de l'application.
+
+---
+
+## 1. Contexte et Objectif du Projet
+Créer une application locale légère fonctionnant sur **Windows (8 Go RAM)** avec une **interface web locale simple** (Streamlit). 
+L'application doit prendre en entrée un fichier Excel contenant une liste de quartiers des villes du Cameroun (ex. Yaoundé, Douala, Kribi, Bafoussam, etc.), extraire gratuitement les commodités environnantes depuis **Google Maps** (sans API payante, via Playwright), respecter des seuils **Minimum** et **Maximum** configurables, et exporter un fichier Excel/CSV enrichi prêt pour le référencement SEO/GEO du site **camerounmaison.com**.
+
+---
+
+## 2. Contraintes Techniques & Environnement
+* **Système d'exploitation :** Windows 10/11 (optimisé pour machine avec 8 Go de RAM).
+* **Stack Technique imposée :**
+  * **Langage :** Python 3.10+ (testé sur Python 3.12).
+  * **Interface Web Locale :** `Streamlit` (port automatique libre à partir de `8502` via `run.bat`, pour éviter tout conflit avec `8501`).
+  * **Moteur de Scraping :** `Playwright` (Chromium en mode headless pour limiter la consommation RAM, blocage des images/médias/polices).
+  * **Traitement de données :** `pandas` et `openpyxl` (lecture/écriture Excel `.xlsx` et `.csv` UTF-8 BOM).
+  * **Base de reprise / Cache local :** `SQLite3` (intégré à Python, mode WAL) pour sauvegarder l'avancement en temps réel (`data/cache_commodites.db`).
+* **Coût :** 0 \$ (aucune clé API Google Cloud payante).
+* **Sécurité :** Aucune modification des fichiers système Windows, fonctionnement strictement confiné dans le dossier du projet.
+
+---
+
+## 3. Spécifications Fonctionnelles
+
+### 3.1. Interface Utilisateur (Streamlit)
+L'interface est intégralement en français (`app.py`) et contient :
+1. **Zone d'importation :** Upload d'un fichier `.xlsx` ou `.csv` contenant deux colonnes obligatoires : `Ville` et `Quartier` (insensible à la casse), plus un bouton de chargement rapide du fichier d'exemple (`data/exemple_quartiers.xlsx`).
+2. **Paramètres de configuration :**
+   * **Minimum de commodités par quartier** (`number_input`, défaut : `8`).
+   * **Maximum de commodités par quartier** (`number_input`, défaut : `15`).
+   * **Catégories ciblées** (cases à cocher pré-cochées par défaut) :
+     * Écoles, lycées et universités
+     * Hôpitaux, cliniques et pharmacies
+     * Supermarchés et marchés
+     * Banques et distributeurs (GAB)
+     * Stations-service
+     * Restaurants et boulangeries
+     * Lieux de culte et repères majeurs (carrefours)
+   * **Délai anti-blocage** (curseur min/max en secondes entre deux requêtes, défaut : `2s` à `5s`).
+3. **Contrôles d'exécution :**
+   * Bouton **Démarrer / Reprendre l'extraction** (exécuté en thread dédié pour garder l'UI fluide).
+   * Bouton **Arrêter proprement** (signal d'arrêt thread-safe avec sauvegarde SQLite avant fermeture de Chromium).
+   * Bouton **Vider le cache SQLite** (pour forcer une nouvelle extraction complète).
+4. **Suivi en temps réel :**
+   * Barre de progression globale (`Quartiers traités / Total`) via fragment auto-rafraîchi.
+   * Journal des logs en direct (ex. : `[OK] Bastos, Yaoundé : 15 commodités extraites`).
+   * Aperçu du tableau des résultats en cours et onglet d'aperçu des textes SEO FR/EN.
+5. **Zone d'exportation :**
+   * Bouton de téléchargement direct au format **Excel (`.xlsx`)** mis en forme (`openpyxl`) et **CSV (`.csv`)** UTF-8 avec BOM.
+
+---
+
+### 3.2. Logique d'Extraction Google Maps (Moteur Playwright)
+Pour chaque ligne `(Ville, Quartier)` dans `core/scraper.py` :
+1. **Vérification du Cache SQLite :** Si le couple `(Ville, Quartier)` est déjà enregistré avec un statut `SUCCESS` et un nombre de commodités `>= Minimum`, passer directement au suivant.
+2. **Géolocalisation du centre du quartier :**
+   * Rechercher `"{Quartier}, {Ville}, Cameroun"` sur Google Maps.
+   * Extraire les coordonnées GPS (`Latitude`, `Longitude`) depuis l'URL stabilisée de Google Maps (`@lat,lon,zoom`).
+3. **Recherche des commodités par catégorie (Stratégie d'élargissement progressif) :**
+   * Effectuer des recherches ciblées centrées sur les coordonnées du quartier (ex. : `école lycée près de {Quartier}, {Ville}, Cameroun`, `pharmacie près de {Quartier}, {Ville}, Cameroun`, etc.).
+   * **Gestion des seuils Min / Max :**
+     * Trier les résultats extraits par pertinence (présence d'une note Google, valeur de note et nombre d'avis décroissant) et dédoublonner par nom d'établissement normalisé.
+     * **Si le total trouvé < Minimum :** Élargir automatiquement la recherche avec des termes plus larges autour de la zone (`"commodités {Quartier} {Ville} Cameroun"`, `"commerce {Quartier} {Ville} Cameroun"`, `"services {Quartier} {Ville} Cameroun"`, etc.) en dézoomant la carte (`14z` puis `13z`) jusqu'à atteindre le `Minimum` fixé (ou épuisement des requêtes).
+     * **Si le total trouvé > Maximum :** Tronquer proprement la liste au `Maximum` fixé par sélection équilibrée *round-robin* sur les différentes catégories afin de conserver les lieux les mieux notés tout en garantissant la diversité thématique.
+4. **Données extraites par commodité :**
+   * `nom` (ex. "Pharmacie du Soleil")
+   * `categorie` (ex. "Pharmacie")
+   * `categorie_groupe` (catégorie thématique parente)
+   * `note` (ex. "4.3" ou "N/A")
+   * `avis` (ex. "45" ou "0")
+   * `adresse_ou_repere` (texte court affiché sous le nom sur Maps)
+
+---
+
+### 3.3. Prévention du Duplicate Content (SEO & GEO)
+Dans `core/seo_formatter.py`, le module d'export génère deux types de sorties distinctes :
+1. **Données structurées pour les annonces individuelles (Anti-duplication) :**
+   * Une colonne `Commodites_JSON` contenant le tableau structuré complet des 8 à 15 commodités.
+   * Des colonnes individuelles `Commodite_1` à `Commodite_Max` (format : `Nom (Catégorie) - Note/5`).
+2. **Textes uniques pour les pages mères Quartiers :**
+   * `Description_Quartier_FR` : Paragraphe fluide et naturel généré par assemblage varié (templates multiples rotatifs déterministes par quartier) listant les infrastructures clés du quartier.
+   * `Description_Quartier_EN` : L'équivalent naturel en anglais pour la version anglophone du site (`https://camerounmaison.com`).
+
+---
+
+## 4. Structure de l'Architecture du Projet
+
+```text
+camerounmaison-amenities/
+├── CAHIER_DES_CHARGES.md       # Ce document (Source de Vérité maintenue à jour)
+├── app.py                      # Interface principale Streamlit
+├── requirements.txt            # Dépendances Python exactes
+├── install.bat                 # Script Windows d'installation (venv + playwright install chromium)
+├── run.bat                     # Script Windows de lancement en un clic
+├── .agents/
+│   └── rules/
+│       └── github-sync.md      # Règle locale permanente de synchronisation GitHub
+├── GEMINI.md                   # Instructions locales du dépôt (sync GitHub obligatoire)
+├── .streamlit/
+│   └── config.toml             # Thème visuel CamerounMaison (Streamlit 1.68)
+├── .gitignore                  # Exclusions Git (.venv, cache SQLite, __pycache__)
+├── core/
+│   ├── __init__.py
+│   ├── database.py             # Gestion SQLite (cache, reprise après arrêt, export)
+│   ├── scraper.py              # Logique Playwright Google Maps + gestion Min/Max + anti-ban
+│   └── seo_formatter.py        # Génération JSON, colonnes Excel et paragraphes FR/EN variés
+├── data/
+│   └── exemple_quartiers.xlsx  # Fichier Excel d'exemple (Yaoundé, Douala, Kribi, Bafoussam)
+├── tests/
+│   └── test_core.py            # Suite de tests unitaires et d'intégration
+└── README.md                   # Guide d'utilisation rapide
+```
+
+---
+
+## 5. Exigences de Qualité du Code & Gestion des Erreurs
+* **Gestion mémoire (8 Go RAM) :** Fermeture et recréation automatique du contexte Chromium tous les 20 quartiers + blocage des requêtes `image`, `media` et `font`.
+* **Résilience réseau :** Gestion des `TimeoutError` avec 2 tentatives automatiques par requête et sauvegarde systématique dans SQLite après chaque quartier terminé.
+* **User-Agent & Stealth :** User-Agent Windows Chrome récent, locale `fr-FR`, fuseau `Africa/Douala`, acceptation automatique de la bannière cookies Google ("Tout accepter" / "Accept all"), délais aléatoires (`random.uniform`).
+
+---
+
+## 6. Journal des Versions & Mises à Jour (Maintenu par Antigravity)
+* **v1.0.0 (2026-12-16) :** Création complète et validation de l'application (`app.py`, `core/database.py`, `core/scraper.py`, `core/seo_formatter.py`, `install.bat`, `run.bat`, `requirements.txt`, `data/exemple_quartiers.xlsx`, `README.md`, `tests/test_core.py`). Extraction Playwright Google Maps vérifiée en conditions réelles, cache SQLite WAL, équilibrage multi-catégories Min/Max, et formatage SEO/GEO FR/EN anti-duplication.
+* **v1.0.1 (2026-12-16) :** Modernisation Streamlit 1.68 (`width="stretch"`, icônes Material Symbols, thème `.streamlit/config.toml`), fermeture explicite des connexions SQLite sur Windows (`@contextmanager`), et affinage du parseur DOM Google Maps (filtrage des notes avec espaces insécables fines `\u202f` pour séparer proprement `categorie` et `adresse_ou_repere`).
+* **v1.0.2 (2026-12-16) :** Détection automatique d'un port libre à partir de `8502` dans `run.bat` afin d'éviter tout conflit avec une autre application Streamlit active sur `http://localhost:8501/`.
+* **v1.0.3 (2026-12-16) :** Initialisation du dépôt Git et ajout des règles locales permanentes de synchronisation GitHub obligatoire (`.agents/rules/github-sync.md` et `GEMINI.md`).
