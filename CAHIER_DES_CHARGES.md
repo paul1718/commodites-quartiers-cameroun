@@ -30,8 +30,8 @@ L'application doit prendre en entrée un fichier Excel contenant une liste de qu
 L'interface est intégralement en français (`app.py`) et contient :
 1. **Zone d'importation :** Upload d'un fichier `.xlsx` ou `.csv` contenant deux colonnes obligatoires : `Ville` et `Quartier` (insensible à la casse), plus un bouton de chargement rapide du fichier d'exemple (`data/exemple_quartiers.xlsx`).
 2. **Paramètres de configuration :**
-   * **Minimum de commodités par quartier** (`number_input`, défaut : `8`).
-   * **Maximum de commodités par quartier** (`number_input`, défaut : `15`).
+   * **Minimum de commodités par quartier** (`number_input`, défaut : `8`, max : `100`).
+   * **Maximum de commodités par quartier** (`number_input`, défaut : `15`, max : `100`).
    * **Catégories ciblées** (cases à cocher pré-cochées par défaut) :
      * Écoles, lycées et universités
      * Hôpitaux, cliniques et pharmacies
@@ -142,3 +142,4 @@ camerounmaison-amenities/
 * **v1.0.7 (2026-12-18) :** Ajout de la 10e catégorie de commodités : **Agences de voyages interurbains** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
 * **v1.0.8 (2026-12-18) :** Ajout des 11e et 12e catégories de commodités : **Quincailleries et dépôts de matériaux** et **Pressings et blanchisseries** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
 * **v1.0.9 (2026-12-18) :** Ajout de la 13e catégorie de commodités : **Marchés et espaces commerciaux** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
+* **v1.0.10 (2026-12-18) :** Augmentation de la limite du paramètre **Maximum / quartier** (et Minimum / quartier) à **100** dans `app.py`, avec adaptation automatique du défilement Google Maps dans `core/scraper.py` pour les extractions volumineuses.

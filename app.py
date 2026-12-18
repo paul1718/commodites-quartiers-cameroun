@@ -335,7 +335,7 @@ with st.sidebar:
         min_commodites = st.number_input(
             "Minimum / quartier",
             min_value=1,
-            max_value=30,
+            max_value=100,
             value=8,
             step=1,
             disabled=is_running,
@@ -345,7 +345,7 @@ with st.sidebar:
         max_commodites = st.number_input(
             "Maximum / quartier",
             min_value=int(min_commodites),
-            max_value=40,
+            max_value=100,
             value=max(15, int(min_commodites)),
             step=1,
             disabled=is_running,

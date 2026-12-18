@@ -661,13 +661,14 @@ class GoogleMapsScraper:
                 if self.stop_check():
                     break
                 query = f"{term} près de {quartier}, {ville}, Cameroun"
+                scroll_depth = 3 if self.config.max_commodites >= 50 else (2 if self.config.max_commodites > 20 else 1)
                 found = self._search_query(
                     query=query,
                     categorie_groupe=cat_label,
                     lat=lat,
                     lon=lon,
                     zoom=15,
-                    max_scrolls=1,
+                    max_scrolls=scroll_depth,
                 )
                 # Filtrer le nom du quartier lui-même s'il ressort en fiche unique
                 q_norm = normalize_place_name(quartier)
@@ -675,8 +676,9 @@ class GoogleMapsScraper:
                     it for it in found if normalize_place_name(it.get("nom", "")) != q_norm
                 ]
                 all_candidates.extend(filtered)
-                # Si le 1er terme a déjà rapporté au moins 3 lieux pour cette catégorie, inutile d'appeler le 2e terme
-                if term_idx == 0 and len(filtered) >= 3:
+                # Si le 1er terme a déjà rapporté suffisamment de lieux pour cette catégorie, passer à la suivante
+                per_cat_target = max(3, (self.config.max_commodites // max(1, len(selected_categories))) + 1)
+                if term_idx == 0 and len(filtered) >= per_cat_target:
                     break
 
         # Dédoublonnage intermédiaire pour vérifier le seuil Minimum
