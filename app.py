@@ -12,6 +12,15 @@ import pandas as pd
 import streamlit as st
 
 from core.database import AmenitiesDatabase, normalize_key
+from core.excel_sync import save_progress_to_excel
+from core.recovery import (
+    disable_windows_autostart,
+    enable_windows_autostart,
+    is_windows_autostart_enabled,
+    load_recovery_state,
+    mark_recovery_inactive,
+    save_recovery_state,
+)
 from core.scraper import CATEGORIES_CONFIG, GoogleMapsScraper, ScraperConfig
 from core.seo_formatter import (
     build_export_dataframe,
@@ -21,10 +30,11 @@ from core.seo_formatter import (
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 SAMPLE_EXCEL_PATH = PROJECT_ROOT / "data" / "exemple_quartiers.xlsx"
+EXPORTS_DIR = PROJECT_ROOT / "data" / "exports"
 
 
 class ExtractionRunner:
-    """Orchestrateur thread-safe pour l'extraction en arrière-plan avec arrêt propre."""
+    """Orchestrateur thread-safe pour l'extraction en arrière-plan avec arrêt propre et reprise."""
 
     def __init__(self, db: AmenitiesDatabase) -> None:
         self.db = db
@@ -64,6 +74,7 @@ class ExtractionRunner:
     def request_stop(self) -> None:
         if self.is_running and not self.stop_event.is_set():
             self.stop_event.set()
+            mark_recovery_inactive()
             self.append_log(
                 "[STOP] Arrêt propre demandé — finalisation et sauvegarde en cours..."
             )
@@ -72,6 +83,9 @@ class ExtractionRunner:
         self,
         pairs: List[Tuple[str, str]],
         config: ScraperConfig,
+        source_excel_path: str = "",
+        save_to_excel: bool = True,
+        resumed_after_outage: bool = False,
     ) -> None:
         with self.lock:
             if self.is_running:
@@ -83,26 +97,56 @@ class ExtractionRunner:
             self.total = len(pairs)
             self.current_label = "Initialisation de Playwright (Chromium headless)..."
 
+        # Enregistrer l'état actif sur disque pour reprise automatique en cas de coupure de courant
+        save_recovery_state(
+            active=True,
+            source_excel_path=source_excel_path,
+            pairs=pairs,
+            config=config,
+            save_to_excel=save_to_excel,
+        )
+
+        prefix = "[REPRISE]" if resumed_after_outage else "[START]"
         self.append_log(
-            f"[START] Lancement de l'extraction pour {len(pairs)} quartier(s) "
+            f"{prefix} Lancement de l'extraction pour {len(pairs)} quartier(s) "
             f"(Min={config.min_commodites}, Max={config.max_commodites}, "
             f"Délai={config.delay_min:.1f}s-{config.delay_max:.1f}s)."
         )
+        if save_to_excel and source_excel_path:
+            self.append_log(
+                f"[EXCEL] Sauvegarde incrémentale activée vers : {source_excel_path}"
+            )
 
         self.thread = threading.Thread(
             target=self._run_worker,
-            args=(pairs, config),
+            args=(pairs, config, source_excel_path, save_to_excel),
             daemon=True,
             name="camerounmaison-scraper-worker",
         )
         self.thread.start()
 
+    def _sync_excel_file(self, source_excel_path: str, max_commodites: int) -> None:
+        if not source_excel_path:
+            return
+        ok, msg = save_progress_to_excel(
+            excel_path=source_excel_path,
+            db=self.db,
+            max_commodites=max_commodites,
+        )
+        tag = "[EXCEL]" if ok else "[WARN]"
+        self.append_log(f"{tag} {msg}")
+
     def _run_worker(
         self,
         pairs: List[Tuple[str, str]],
         config: ScraperConfig,
+        source_excel_path: str,
+        save_to_excel: bool,
     ) -> None:
         scraper: Optional[GoogleMapsScraper] = None
+        completed_cleanly = False
+        had_cache_hits = False
+
         try:
             for idx, (ville, quartier) in enumerate(pairs, start=1):
                 if self.stop_event.is_set():
@@ -118,6 +162,7 @@ class ExtractionRunner:
                 if self.db.is_valid_cache(ville, quartier, config.min_commodites):
                     cached = self.db.get_cached_quartier(ville, quartier)
                     nb = cached["nb_commodites"] if cached else 0
+                    had_cache_hits = True
                     self.append_log(
                         f"[CACHE] {quartier}, {ville} : déjà en cache ({nb} commodités) — ignoré."
                     )
@@ -152,6 +197,9 @@ class ExtractionRunner:
                             statut=statut,
                             message_erreur=result.get("message_erreur", ""),
                         )
+                        # Sauvegarde immédiate et atomique dans le fichier Excel d'origine
+                        if save_to_excel and source_excel_path:
+                            self._sync_excel_file(source_excel_path, config.max_commodites)
 
                     if statut == "SUCCESS":
                         self.append_log(
@@ -187,6 +235,10 @@ class ExtractionRunner:
                     self.processed = idx
 
             if not self.stop_event.is_set():
+                # Garantir que le fichier Excel reflète aussi les quartiers issus du cache SQLite
+                if save_to_excel and source_excel_path and had_cache_hits:
+                    self._sync_excel_file(source_excel_path, config.max_commodites)
+                completed_cleanly = True
                 self.append_log("[DONE] Extraction terminée avec succès.")
         except Exception as fatal_exc:
             self.append_log(f"[FATAL] Erreur critique du moteur : {fatal_exc}")
@@ -194,6 +246,9 @@ class ExtractionRunner:
             if scraper is not None:
                 scraper.close()
                 self.append_log("[INFO] Navigateur Chromium fermé proprement.")
+            # Désactiver la reprise automatique uniquement si fin normale ou arrêt demandé par l'utilisateur
+            if completed_cleanly or self.stop_event.is_set():
+                mark_recovery_inactive()
             with self.lock:
                 self.is_running = False
                 self.just_finished = True
@@ -262,6 +317,22 @@ def load_input_dataframe(
     return pd.DataFrame(unique_rows), None
 
 
+def persist_uploaded_as_excel(file_bytes: bytes, filename: str) -> Path:
+    """Enregistre un fichier importé dans data/exports/ au format .xlsx pour sauvegarde incrémentale."""
+    EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    stem = Path(filename).stem
+    ext = Path(filename).suffix.lower()
+    target = EXPORTS_DIR / f"{stem}.xlsx"
+    if ext in (".xlsx", ".xls"):
+        target.write_bytes(file_bytes)
+    else:
+        text_sample = file_bytes[:4096].decode("utf-8-sig", errors="replace")
+        sep = ";" if text_sample.count(";") > text_sample.count(",") else ","
+        df_csv = pd.read_csv(io.BytesIO(file_bytes), sep=sep, encoding="utf-8-sig")
+        df_csv.to_excel(target, index=False, engine="openpyxl")
+    return target
+
+
 st.set_page_config(
     page_title="CamerounMaison — Extracteur de commodités",
     page_icon=":material/location_city:",
@@ -277,9 +348,55 @@ if "input_df" not in st.session_state:
     st.session_state.input_df = None
 if "input_filename" not in st.session_state:
     st.session_state.input_filename = ""
+if "source_excel_path" not in st.session_state:
+    st.session_state.source_excel_path = ""
+if "last_uploaded_sig" not in st.session_state:
+    st.session_state.last_uploaded_sig = ""
+if "auto_resume_checked" not in st.session_state:
+    st.session_state.auto_resume_checked = False
+if "resumed_banner" not in st.session_state:
+    st.session_state.resumed_banner = False
 
 db: AmenitiesDatabase = st.session_state.db
 runner: ExtractionRunner = st.session_state.runner
+
+# ── Vérification automatique d'une reprise après coupure de courant ────
+if not st.session_state.auto_resume_checked:
+    st.session_state.auto_resume_checked = True
+    pending = load_recovery_state()
+    if pending and pending.get("active") and not runner.snapshot()["is_running"]:
+        saved_pairs = [
+            (str(p[0]), str(p[1]))
+            for p in pending.get("pairs", [])
+            if isinstance(p, (list, tuple)) and len(p) == 2
+        ]
+        if saved_pairs:
+            cfg_dict = pending.get("config", {})
+            recovered_cfg = ScraperConfig(
+                min_commodites=int(cfg_dict.get("min_commodites", 8)),
+                max_commodites=int(cfg_dict.get("max_commodites", 15)),
+                categories=list(cfg_dict.get("categories") or CATEGORIES_CONFIG.keys()),
+                delay_min=float(cfg_dict.get("delay_min", 2.0)),
+                delay_max=float(cfg_dict.get("delay_max", 5.0)),
+                headless=bool(cfg_dict.get("headless", True)),
+            )
+            src_path = str(pending.get("source_excel_path", ""))
+            st.session_state.input_df = pd.DataFrame(
+                saved_pairs, columns=["Ville", "Quartier"]
+            )
+            st.session_state.source_excel_path = src_path
+            st.session_state.input_filename = (
+                Path(src_path).name if src_path else "Session reprise"
+            )
+            st.session_state.resumed_banner = True
+            runner.start(
+                pairs=saved_pairs,
+                config=recovered_cfg,
+                source_excel_path=src_path,
+                save_to_excel=bool(pending.get("save_to_excel", True)),
+                resumed_after_outage=True,
+            )
+
 snap = runner.snapshot()
 is_running = bool(snap["is_running"])
 
@@ -287,14 +404,52 @@ is_running = bool(snap["is_running"])
 st.title(":material/location_city: CamerounMaison — Extracteur de commodités")
 st.caption(
     "Extraction gratuite Google Maps (Playwright headless) · Cache SQLite · "
-    "Export Excel/CSV enrichi SEO & GEO (FR/EN) pour camerounmaison.com"
+    "Sauvegarde incrémentale Excel & Reprise automatique après coupure de courant"
 )
+
+if st.session_state.resumed_banner:
+    st.warning(
+        "Reprise automatique activée après une interruption/coupure de courant : "
+        "l'extraction a redémarré automatiquement là où elle s'était arrêtée.",
+        icon=":material/bolt:",
+    )
 
 # ── Barre latérale : Importation & Paramètres ──────────────────────────
 with st.sidebar:
-    st.header("1. Importation des quartiers")
+    st.header("1. Fichier Excel des quartiers")
+
+    # Option 1 : Chemin local exact du fichier Excel d'origine (écriture directe au fur et à mesure)
+    local_path_input = st.text_input(
+        "Chemin du fichier Excel d'origine (.xlsx)",
+        value=st.session_state.source_excel_path,
+        placeholder=r"Ex: D:\MesFichiers\quartiers_cameroun.xlsx",
+        help="Les résultats sont enregistrés directement dans ce fichier après chaque quartier extrait.",
+        disabled=is_running,
+        key="input_local_excel_path",
+    )
+    if st.button(
+        "Charger ce fichier Excel local",
+        icon=":material/file_open:",
+        width="stretch",
+        disabled=is_running or not local_path_input.strip(),
+        key="btn_load_local_path",
+    ):
+        clean_path = Path(local_path_input.strip().strip('"'))
+        if not clean_path.exists():
+            st.error(f"Fichier introuvable : {clean_path}")
+        else:
+            df_loaded, err = load_input_dataframe(clean_path.read_bytes(), clean_path.name)
+            if err:
+                st.error(err, title="Erreur de lecture du fichier")
+            else:
+                st.session_state.input_df = df_loaded
+                st.session_state.input_filename = clean_path.name
+                st.session_state.source_excel_path = str(clean_path.resolve())
+                st.rerun()
+
+    # Option 2 : Upload par glisser-déposer (sauvegarde automatique dans data/exports/)
     uploaded = st.file_uploader(
-        "Fichier Excel (.xlsx) ou CSV (.csv)",
+        "Ou importer un fichier (.xlsx / .csv)",
         type=["xlsx", "csv"],
         help="Colonnes obligatoires : Ville et Quartier (insensible à la casse).",
         disabled=is_running,
@@ -302,13 +457,19 @@ with st.sidebar:
     )
 
     if uploaded is not None:
-        df_loaded, err = load_input_dataframe(uploaded.getvalue(), uploaded.name)
-        if err:
-            st.error(err, title="Erreur de lecture du fichier")
-        else:
-            st.session_state.input_df = df_loaded
-            st.session_state.input_filename = uploaded.name
-            st.success(f"{len(df_loaded)} quartier(s) chargé(s) depuis {uploaded.name}")
+        sig = f"{uploaded.name}:{uploaded.size}"
+        if sig != st.session_state.last_uploaded_sig:
+            file_bytes = uploaded.getvalue()
+            df_loaded, err = load_input_dataframe(file_bytes, uploaded.name)
+            if err:
+                st.error(err, title="Erreur de lecture du fichier")
+            else:
+                saved_copy = persist_uploaded_as_excel(file_bytes, uploaded.name)
+                st.session_state.input_df = df_loaded
+                st.session_state.input_filename = uploaded.name
+                st.session_state.source_excel_path = str(saved_copy.resolve())
+                st.session_state.last_uploaded_sig = sig
+                st.rerun()
 
     if SAMPLE_EXCEL_PATH.exists():
         if st.button(
@@ -325,7 +486,16 @@ with st.sidebar:
             else:
                 st.session_state.input_df = df_loaded
                 st.session_state.input_filename = SAMPLE_EXCEL_PATH.name
+                st.session_state.source_excel_path = str(SAMPLE_EXCEL_PATH.resolve())
                 st.rerun()
+
+    save_to_excel_live = st.checkbox(
+        "Enregistrer dans le fichier Excel après chaque quartier",
+        value=True,
+        disabled=is_running,
+        key="chk_save_excel_live",
+        help="Écriture atomique sécurisée après chaque quartier extrait.",
+    )
 
     st.divider()
     st.header("2. Paramètres d'extraction")
@@ -377,6 +547,25 @@ with st.sidebar:
     if not selected_categories:
         st.warning("Sélectionnez au moins une catégorie pour lancer l'extraction.")
 
+    st.divider()
+    st.header("3. Coupure de courant")
+    autostart_now = is_windows_autostart_enabled()
+    autostart_toggle = st.toggle(
+        "Redémarrer et reprendre automatiquement au retour du courant",
+        value=autostart_now,
+        key="toggle_windows_autostart",
+        help="Installe un lanceur léger dans le dossier Démarrage Windows de votre session.",
+    )
+    if autostart_toggle != autostart_now:
+        if autostart_toggle:
+            ok, msg = enable_windows_autostart()
+        else:
+            ok, msg = disable_windows_autostart()
+        if ok:
+            st.success(msg)
+        else:
+            st.error(msg)
+
 # ── Zone principale : KPI & Contrôles ──────────────────────────────────
 input_df: Optional[pd.DataFrame] = st.session_state.input_df
 pairs: List[Tuple[str, str]] = (
@@ -400,6 +589,11 @@ with k4:
     with st.container(border=True):
         st.metric("Total commodités extraites", stats["total_commodites"])
 
+if st.session_state.source_excel_path and save_to_excel_live:
+    st.caption(
+        f":material/save: Sauvegarde incrémentale active vers : `{st.session_state.source_excel_path}`"
+    )
+
 st.subheader("3. Contrôles d'exécution")
 c_start, c_stop, c_clear = st.columns([2, 1.5, 1.5])
 
@@ -421,7 +615,12 @@ with c_start:
             delay_max=float(delay_range[1]),
             headless=True,
         )
-        runner.start(pairs=pairs, config=cfg)
+        runner.start(
+            pairs=pairs,
+            config=cfg,
+            source_excel_path=st.session_state.source_excel_path,
+            save_to_excel=bool(save_to_excel_live),
+        )
         st.rerun()
 
 with c_stop:
@@ -462,8 +661,8 @@ if input_df is not None:
         st.dataframe(input_df, width="stretch", hide_index=True)
 else:
     st.info(
-        "Importez un fichier Excel (`.xlsx`) ou CSV (`.csv`) contenant les colonnes **Ville** et **Quartier** "
-        "dans la barre latérale, ou cliquez sur **Charger le fichier d'exemple**.",
+        "Indiquez le **chemin de votre fichier Excel d'origine (.xlsx)** dans la barre latérale pour y enregistrer "
+        "les résultats au fur et à mesure, importez un fichier par glisser-déposer, ou cliquez sur **Charger le fichier d'exemple**.",
         icon=":material/info:",
     )
 

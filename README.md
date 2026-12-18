@@ -8,7 +8,8 @@ Application locale légère pour Windows (optimisée 8 Go RAM) permettant d'extr
 - **Seuils Minimum / Maximum configurables** (défaut : `8` à `15` commodités par quartier) avec élargissement progressif automatique si `< Minimum` et sélection équilibrée multi-catégories si `> Maximum`.
 - **13 catégories de commodités** pré-configurées (écoles/universités, hôpitaux/pharmacies, supermarchés/marchés, banques/GAB, stations-service, restaurants/boulangeries, lieux de culte/carrefours, sécurité : commissariats et brigades de gendarmerie, services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, agences de voyages interurbains, quincailleries et dépôts de matériaux, pressings et blanchisseries, marchés et espaces commerciaux).
 - **Anti-blocage & optimisation 8 Go RAM** : délais aléatoires configurables, User-Agent Windows moderne, acceptation automatique des cookies Google, blocage des ressources lourdes (images/médias/polices), rotation du contexte Chromium tous les 20 quartiers et 2 tentatives automatiques en cas de timeout réseau.
-- **Cache SQLite temps réel** (`data/cache_commodites.db`) : reprise instantanée après interruption et bouton **Arrêter proprement**.
+- **Cache SQLite temps réel & sauvegarde incrémentale Excel** (`data/cache_commodites.db` + écriture atomique dans le fichier `.xlsx` d'origine après chaque quartier extrait).
+- **Reprise automatique après coupure de courant** : si le PC s'éteint pendant une extraction, l'application redémarre automatiquement dès le retour du courant et de la connexion Internet, puis reprend exactement au quartier suivant (`resume_if_interrupted.py` + Démarrage Windows).
 - **Formatage SEO/GEO anti-duplication** :
   - `Commodites_JSON` (tableau JSON structuré pour les annonces individuelles)
   - Colonnes `Commodite_1` à `Commodite_Max` (`Nom (Catégorie) - Note/5`)

@@ -100,6 +100,7 @@ camerounmaison-amenities/
 ├── CAHIER_DES_CHARGES.md       # Ce document (Source de Vérité maintenue à jour)
 ├── app.py                      # Interface principale Streamlit
 ├── launch.py                   # Lanceur Python (sélection auto du port libre >= 8502)
+├── resume_if_interrupted.py    # Reprise silencieuse au démarrage Windows après coupure de courant
 ├── requirements.txt            # Dépendances Python exactes
 ├── install.bat                 # Script Windows d'installation (venv + playwright install chromium)
 ├── run.bat                     # Script Windows de lancement en un clic
@@ -113,6 +114,8 @@ camerounmaison-amenities/
 ├── core/
 │   ├── __init__.py
 │   ├── database.py             # Gestion SQLite (cache, reprise après arrêt, export)
+│   ├── excel_sync.py           # Écriture incrémentale et atomique dans le fichier Excel d'origine
+│   ├── recovery.py             # Persistance d'état et reprise automatique après coupure de courant
 │   ├── scraper.py              # Logique Playwright Google Maps + gestion Min/Max + anti-ban
 │   └── seo_formatter.py        # Génération JSON, colonnes Excel et paragraphes FR/EN variés
 ├── data/
@@ -143,3 +146,6 @@ camerounmaison-amenities/
 * **v1.0.8 (2026-12-18) :** Ajout des 11e et 12e catégories de commodités : **Quincailleries et dépôts de matériaux** et **Pressings et blanchisseries** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
 * **v1.0.9 (2026-12-18) :** Ajout de la 13e catégorie de commodités : **Marchés et espaces commerciaux** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
 * **v1.0.10 (2026-12-18) :** Augmentation de la limite du paramètre **Maximum / quartier** (et Minimum / quartier) à **100** dans `app.py`, avec adaptation automatique du défilement Google Maps dans `core/scraper.py` pour les extractions volumineuses.
+* **v1.1.0 (2026-12-18) :**
+  * **Sauvegarde incrémentale dans le fichier Excel d'origine (`core/excel_sync.py`) :** écriture atomique sécurisée (fichier temporaire + `os.replace`) après chaque quartier extrait, en préservant les colonnes existantes du fichier source.
+  * **Reprise automatique après coupure de courant (`core/recovery.py`, `resume_if_interrupted.py`) :** persistance de l'état actif dans `data/session_state.json`, lanceur léger dans le dossier Démarrage Windows (`CamerounMaison_AutoResume.vbs`), attente automatique du retour de la connexion Internet, puis redémarrage de l'application et reprise exacte là où l'extraction s'était arrêtée.

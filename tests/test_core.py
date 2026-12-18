@@ -16,8 +16,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.database import AmenitiesDatabase, normalize_key
+from core.excel_sync import save_progress_to_excel
+from core.recovery import (
+    load_recovery_state,
+    mark_recovery_inactive,
+    save_recovery_state,
+)
 from core.scraper import (
     CATEGORIES_CONFIG,
+    ScraperConfig,
     deduplicate_and_select,
     normalize_place_name,
     parse_coords_from_url,
@@ -282,6 +289,82 @@ class TestSeoFormatter(unittest.TestCase):
         csv_bytes = export_to_csv_bytes(df)
         self.assertTrue(csv_bytes.startswith(b"\xef\xbb\xbf"))  # UTF-8 BOM
         self.assertIn("Yaoundé".encode("utf-8"), csv_bytes)
+
+
+class TestExcelSyncAndRecovery(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.tmp_dir.name)
+        self.db = AmenitiesDatabase(self.tmp_path / "sync_test.db")
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def test_save_progress_to_original_excel_preserves_columns(self) -> None:
+        excel_path = self.tmp_path / "quartiers_origine.xlsx"
+        df_orig = pd.DataFrame(
+            [
+                {"Code": "YDE-01", "Ville": "Yaoundé", "Quartier": "Bastos"},
+                {"Code": "YDE-02", "Ville": "Yaoundé", "Quartier": "Odza"},
+            ]
+        )
+        df_orig.to_excel(excel_path, index=False, engine="openpyxl")
+
+        # Enregistrer seulement Bastos dans SQLite
+        self.db.save_quartier(
+            ville="Yaoundé",
+            quartier="Bastos",
+            latitude=3.87346,
+            longitude=11.50912,
+            commodites=[
+                {
+                    "nom": "Pharmacie Du Soleil",
+                    "categorie": "Pharmacie",
+                    "categorie_groupe": "Hôpitaux, cliniques et pharmacies",
+                    "note": "4.0",
+                    "avis": "85",
+                    "adresse_ou_repere": "Ave Ahidjo",
+                }
+            ],
+            statut="SUCCESS",
+        )
+
+        ok, msg = save_progress_to_excel(excel_path, self.db, max_commodites=5)
+        self.assertTrue(ok, msg)
+
+        reloaded = pd.read_excel(excel_path, engine="openpyxl")
+        # Colonne d'origine préservée
+        self.assertIn("Code", reloaded.columns)
+        self.assertEqual(reloaded.loc[0, "Code"], "YDE-01")
+        self.assertEqual(reloaded.loc[1, "Code"], "YDE-02")
+        # Bastos enrichi, Odza laissé vide
+        self.assertEqual(reloaded.loc[0, "Statut"], "SUCCESS")
+        self.assertEqual(int(reloaded.loc[0, "Nb_Commodites"]), 1)
+        self.assertIn("Pharmacie Du Soleil", str(reloaded.loc[0, "Commodite_1"]))
+        self.assertTrue(pd.isna(reloaded.loc[1, "Statut"]) or reloaded.loc[1, "Statut"] == "")
+
+    def test_recovery_state_lifecycle(self) -> None:
+        state_file = self.tmp_path / "session_state.json"
+        cfg = ScraperConfig(min_commodites=8, max_commodites=20, delay_min=2.0, delay_max=4.0)
+        save_recovery_state(
+            active=True,
+            source_excel_path=str(self.tmp_path / "test.xlsx"),
+            pairs=[("Yaoundé", "Bastos"), ("Douala", "Akwa")],
+            config=cfg,
+            save_to_excel=True,
+            state_path=state_file,
+        )
+        loaded = load_recovery_state(state_file)
+        self.assertIsNotNone(loaded)
+        assert loaded is not None
+        self.assertTrue(loaded["active"])
+        self.assertEqual(len(loaded["pairs"]), 2)
+        self.assertEqual(loaded["config"]["max_commodites"], 20)
+
+        mark_recovery_inactive(state_file)
+        loaded_after = load_recovery_state(state_file)
+        assert loaded_after is not None
+        self.assertFalse(loaded_after["active"])
 
 
 if __name__ == "__main__":

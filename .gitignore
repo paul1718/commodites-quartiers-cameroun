@@ -6,5 +6,8 @@ __pycache__/
 data/cache_commodites.db
 data/cache_commodites.db-wal
 data/cache_commodites.db-shm
+data/session_state.json
+data/exports/
+*.tmp.xlsx
 .env
 .env.local
