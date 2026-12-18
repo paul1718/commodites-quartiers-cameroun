@@ -49,6 +49,10 @@ CATEGORIES_CONFIG: Dict[str, List[str]] = {
         "pressing blanchisserie",
         "laverie pressing",
     ],
+    "Marchés et espaces commerciaux": [
+        "marché centre commercial",
+        "espace commercial boutique",
+    ],
 }
 
 # Requêtes d'élargissement progressif si le total < Minimum

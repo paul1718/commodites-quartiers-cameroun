@@ -27,6 +27,7 @@ CATEGORY_THEMES_FR: Dict[str, str] = {
     "Agences de voyages interurbains": "agences de voyages interurbains et transport",
     "Quincailleries et dépôts de matériaux": "quincailleries et matériaux de construction",
     "Pressings et blanchisseries": "pressings et services de blanchisserie",
+    "Marchés et espaces commerciaux": "marchés et espaces commerciaux",
     "Autres commodités": "services de proximité",
 }
 
@@ -43,6 +44,7 @@ CATEGORY_THEMES_EN: Dict[str, str] = {
     "Agences de voyages interurbains": "intercity travel agencies and bus terminals",
     "Quincailleries et dépôts de matériaux": "hardware stores and building materials",
     "Pressings et blanchisseries": "dry cleaners and laundry services",
+    "Marchés et espaces commerciaux": "markets and commercial hubs",
     "Autres commodités": "nearby essential services",
 }
 
@@ -146,6 +148,7 @@ def generate_description_fr(
         "Agences de voyages interurbains",
         "Quincailleries et dépôts de matériaux",
         "Pressings et blanchisseries",
+        "Marchés et espaces commerciaux",
         "Autres commodités",
     ]
     for grp in ordered_groups:
@@ -235,6 +238,7 @@ def generate_description_en(
         "Agences de voyages interurbains",
         "Quincailleries et dépôts de matériaux",
         "Pressings et blanchisseries",
+        "Marchés et espaces commerciaux",
         "Autres commodités",
     ]
     for grp in ordered_groups:
