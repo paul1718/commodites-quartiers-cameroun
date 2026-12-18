@@ -23,6 +23,7 @@ CATEGORY_THEMES_FR: Dict[str, str] = {
     "Restaurants et boulangeries": "restauration et vie conviviale",
     "Lieux de culte et repères majeurs (carrefours)": "repères locaux et lieux de culte",
     "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "sécurité publique et forces de l'ordre",
+    "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.": "services administratifs et démarches publiques",
     "Autres commodités": "services de proximité",
 }
 
@@ -35,6 +36,7 @@ CATEGORY_THEMES_EN: Dict[str, str] = {
     "Restaurants et boulangeries": "dining and local bakeries",
     "Lieux de culte et repères majeurs (carrefours)": "local landmarks and places of worship",
     "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "public safety and law enforcement",
+    "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.": "administrative services and public offices",
     "Autres commodités": "nearby essential services",
 }
 
@@ -134,6 +136,7 @@ def generate_description_fr(
         "Restaurants et boulangeries",
         "Lieux de culte et repères majeurs (carrefours)",
         "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
+        "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.",
         "Autres commodités",
     ]
     for grp in ordered_groups:
@@ -219,6 +222,7 @@ def generate_description_en(
         "Restaurants et boulangeries",
         "Lieux de culte et repères majeurs (carrefours)",
         "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
+        "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.",
         "Autres commodités",
     ]
     for grp in ordered_groups:

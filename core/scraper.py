@@ -33,6 +33,10 @@ CATEGORIES_CONFIG: Dict[str, List[str]] = {
         "commissariat de police",
         "brigade de gendarmerie",
     ],
+    "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.": [
+        "mairie sous-préfecture préfecture",
+        "centre des impôts",
+    ],
 }
 
 # Requêtes d'élargissement progressif si le total < Minimum
