@@ -77,12 +77,16 @@ def save_progress_to_excel(
         + [f"Commodite_{i + 1}" for i in range(max_cols)]
     )
 
-    # S'assurer que toutes les colonnes enrichies existent sans écraser les colonnes personnalisées de l'utilisateur
-    for col in enriched_columns:
-        if col not in df_orig.columns:
-            df_orig[col] = ""
+    # Ajouter en une seule fois les colonnes enrichies manquantes (évite la fragmentation pandas)
+    missing_cols = [col for col in enriched_columns if col not in df_orig.columns]
+    if missing_cols:
+        empty_df = pd.DataFrame(
+            {col: [""] * len(df_orig) for col in missing_cols},
+            index=df_orig.index,
+            dtype=object,
+        )
+        df_orig = pd.concat([df_orig, empty_df], axis=1)
 
-    # Convertir en object pour éviter les avertissements de dtype lors de l'insertion de texte/float
     for col in enriched_columns:
         df_orig[col] = df_orig[col].astype(object)
 
