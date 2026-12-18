@@ -35,6 +35,7 @@ def save_recovery_state(
     pairs: Sequence[Tuple[str, str]],
     config: ScraperConfig,
     save_to_excel: bool = True,
+    completed_keys: Optional[Sequence[str]] = None,
     state_path: Optional[Path] = None,
 ) -> None:
     """Enregistre atomiquement l'état d'extraction en cours pour reprise après coupure de courant."""
@@ -46,6 +47,7 @@ def save_recovery_state(
         "source_excel_path": str(source_excel_path or ""),
         "save_to_excel": bool(save_to_excel),
         "pairs": [[str(v), str(q)] for v, q in pairs],
+        "completed_keys": list(completed_keys or []),
         "config": {
             "min_commodites": int(config.min_commodites),
             "max_commodites": int(config.max_commodites),
@@ -60,6 +62,22 @@ def save_recovery_state(
 
     tmp = target.with_name(f".{target.stem}_tmp_{os.getpid()}.json")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, target)
+
+
+def record_completed_key(key: str, state_path: Optional[Path] = None) -> None:
+    """Ajoute atomiquement un quartier traité dans session_state.json pour reprise exacte."""
+    target = state_path or SESSION_STATE_PATH
+    current = load_recovery_state(target)
+    if not current:
+        return
+    keys: List[str] = list(current.get("completed_keys") or [])
+    if key not in keys:
+        keys.append(key)
+    current["completed_keys"] = keys
+    current["updated_at"] = datetime.now(timezone.utc).isoformat()
+    tmp = target.with_name(f".{target.stem}_tmp_{os.getpid()}.json")
+    tmp.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, target)
 
 
@@ -106,13 +124,13 @@ def enable_windows_autostart() -> Tuple[bool, str]:
             pythonw = PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
         resume_script = PROJECT_ROOT / "resume_if_interrupted.py"
 
-        # Script VBScript discret : exécute resume_if_interrupted.py sans fenêtre noire inutile
+        # Script VBScript en UTF-16LE (obligatoire pour les chemins Windows accentués comme "Commodités")
         vbs_content = (
             'Set WshShell = CreateObject("WScript.Shell")\n'
             f'WshShell.CurrentDirectory = "{PROJECT_ROOT}"\n'
             f'WshShell.Run """{pythonw}"" ""{resume_script}""", 0, False\n'
         )
-        vbs_path.write_text(vbs_content, encoding="utf-8")
+        vbs_path.write_text(vbs_content, encoding="utf-16")
         return True, f"Reprise automatique activée au démarrage Windows ({vbs_path.name})."
     except Exception as exc:
         return False, f"Impossible d'activer la reprise automatique ({exc})."

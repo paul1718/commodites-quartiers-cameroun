@@ -4,29 +4,43 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+RESUME_LOG_PATH = PROJECT_ROOT / "data" / "resume.log"
+
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.recovery import load_recovery_state, wait_for_internet
 
 
+def _log(msg: str) -> None:
+    try:
+        RESUME_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with RESUME_LOG_PATH.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{ts}] {msg}\n")
+    except Exception:
+        pass
+
+
 def main() -> int:
     state = load_recovery_state()
     if not state or not state.get("active"):
-        # Aucune extraction n'était en cours avant l'arrêt du PC : ne rien lancer
+        _log("Boot check : aucune extraction interrompue (active=False) — arrêt immédiat.")
         return 0
 
-    # Attendre que la box / connexion Internet revienne après la coupure de courant (jusqu'à 5 min)
-    wait_for_internet(timeout_seconds=300, poll_interval=5.0)
+    _log("Boot check : extraction interrompue détectée (active=True) — attente du retour Internet...")
+    online = wait_for_internet(timeout_seconds=300, poll_interval=5.0)
+    _log(f"Connexion Internet {'rétablie' if online else 'délai dépassé (lancement malgré tout)'}.")
 
-    # Lancer l'application Streamlit (qui détectera active=True et reprendra automatiquement)
     python_exe = PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
     if not python_exe.exists():
         python_exe = Path(sys.executable)
 
+    _log("Lancement automatique de launch.py (reprise Streamlit)...")
     subprocess.Popen(
         [str(python_exe), str(PROJECT_ROOT / "launch.py")],
         cwd=str(PROJECT_ROOT),

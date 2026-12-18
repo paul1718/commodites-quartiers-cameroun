@@ -339,9 +339,18 @@ def build_export_dataframe(
         rows.append(row)
 
     columns = (
-        ["Ville", "Quartier", "Latitude", "Longitude", "Statut", "Nb_Commodites", "Commodites_JSON"]
+        [
+            "Ville",
+            "Quartier",
+            "Latitude",
+            "Longitude",
+            "Statut",
+            "Nb_Commodites",
+            "Description_Quartier_FR",
+            "Description_Quartier_EN",
+            "Commodites_JSON",
+        ]
         + [f"Commodite_{i + 1}" for i in range(max_cols)]
-        + ["Description_Quartier_FR", "Description_Quartier_EN"]
     )
     return pd.DataFrame(rows, columns=columns)
 

@@ -20,6 +20,7 @@ from core.excel_sync import save_progress_to_excel
 from core.recovery import (
     load_recovery_state,
     mark_recovery_inactive,
+    record_completed_key,
     save_recovery_state,
 )
 from core.scraper import (
@@ -385,10 +386,15 @@ class TestExcelSyncAndRecovery(unittest.TestCase):
         self.assertIn("Code", reloaded.columns)
         self.assertEqual(reloaded.loc[0, "Code"], "YDE-01")
         self.assertEqual(reloaded.loc[1, "Code"], "YDE-02")
-        # Bastos enrichi, Odza laissé vide
+        # Bastos enrichi, Odza laissé vide, et descriptions FR/EN placées avant Commodite_1
         self.assertEqual(reloaded.loc[0, "Statut"], "SUCCESS")
         self.assertEqual(int(reloaded.loc[0, "Nb_Commodites"]), 1)
         self.assertIn("Pharmacie Du Soleil", str(reloaded.loc[0, "Commodite_1"]))
+        self.assertIn("Bastos", str(reloaded.loc[0, "Description_Quartier_FR"]))
+        self.assertIn("Bastos", str(reloaded.loc[0, "Description_Quartier_EN"]))
+        cols = list(reloaded.columns)
+        self.assertLess(cols.index("Description_Quartier_FR"), cols.index("Commodite_1"))
+        self.assertLess(cols.index("Description_Quartier_EN"), cols.index("Commodite_1"))
         self.assertTrue(pd.isna(reloaded.loc[1, "Statut"]) or reloaded.loc[1, "Statut"] == "")
 
     def test_recovery_state_lifecycle(self) -> None:
@@ -408,6 +414,11 @@ class TestExcelSyncAndRecovery(unittest.TestCase):
         self.assertTrue(loaded["active"])
         self.assertEqual(len(loaded["pairs"]), 2)
         self.assertEqual(loaded["config"]["max_commodites"], 20)
+
+        record_completed_key("yaounde||bastos", state_path=state_file)
+        loaded_mid = load_recovery_state(state_file)
+        assert loaded_mid is not None
+        self.assertIn("yaounde||bastos", loaded_mid["completed_keys"])
 
         mark_recovery_inactive(state_file)
         loaded_after = load_recovery_state(state_file)

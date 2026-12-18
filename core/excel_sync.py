@@ -65,9 +65,16 @@ def save_progress_to_excel(
 
     max_cols = max(1, int(max_commodites))
     enriched_columns = (
-        ["Latitude", "Longitude", "Statut", "Nb_Commodites", "Commodites_JSON"]
+        [
+            "Latitude",
+            "Longitude",
+            "Statut",
+            "Nb_Commodites",
+            "Description_Quartier_FR",
+            "Description_Quartier_EN",
+            "Commodites_JSON",
+        ]
         + [f"Commodite_{i + 1}" for i in range(max_cols)]
-        + ["Description_Quartier_FR", "Description_Quartier_EN"]
     )
 
     # S'assurer que toutes les colonnes enrichies existent sans écraser les colonnes personnalisées de l'utilisateur

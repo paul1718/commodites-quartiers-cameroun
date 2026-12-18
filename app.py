@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import io
+import os
+import subprocess
+import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import pandas as pd
 import streamlit as st
@@ -19,6 +22,7 @@ from core.recovery import (
     is_windows_autostart_enabled,
     load_recovery_state,
     mark_recovery_inactive,
+    record_completed_key,
     save_recovery_state,
 )
 from core.scraper import CATEGORIES_CONFIG, GoogleMapsScraper, ScraperConfig
@@ -86,6 +90,7 @@ class ExtractionRunner:
         source_excel_path: str = "",
         save_to_excel: bool = True,
         resumed_after_outage: bool = False,
+        completed_keys: Optional[Sequence[str]] = None,
     ) -> None:
         with self.lock:
             if self.is_running:
@@ -97,6 +102,8 @@ class ExtractionRunner:
             self.total = len(pairs)
             self.current_label = "Initialisation de Playwright (Chromium headless)..."
 
+        initial_completed = set(completed_keys or [])
+
         # Enregistrer l'état actif sur disque pour reprise automatique en cas de coupure de courant
         save_recovery_state(
             active=True,
@@ -104,6 +111,7 @@ class ExtractionRunner:
             pairs=pairs,
             config=config,
             save_to_excel=save_to_excel,
+            completed_keys=sorted(initial_completed),
         )
 
         prefix = "[REPRISE]" if resumed_after_outage else "[START]"
@@ -119,7 +127,7 @@ class ExtractionRunner:
 
         self.thread = threading.Thread(
             target=self._run_worker,
-            args=(pairs, config, source_excel_path, save_to_excel),
+            args=(pairs, config, source_excel_path, save_to_excel, initial_completed),
             daemon=True,
             name="camerounmaison-scraper-worker",
         )
@@ -142,6 +150,7 @@ class ExtractionRunner:
         config: ScraperConfig,
         source_excel_path: str,
         save_to_excel: bool,
+        initial_completed: Set[str],
     ) -> None:
         scraper: Optional[GoogleMapsScraper] = None
         completed_cleanly = False
@@ -158,14 +167,19 @@ class ExtractionRunner:
                 with self.lock:
                     self.current_label = f"{quartier}, {ville} ({idx}/{len(pairs)})"
 
-                # 1. Vérification du cache SQLite
-                if self.db.is_valid_cache(ville, quartier, config.min_commodites):
+                pair_key = f"{normalize_key(ville)}||{normalize_key(quartier)}"
+
+                # 1. Reprise exacte après coupure ou cache SQLite valide
+                if pair_key in initial_completed or self.db.is_valid_cache(
+                    ville, quartier, config.min_commodites
+                ):
                     cached = self.db.get_cached_quartier(ville, quartier)
                     nb = cached["nb_commodites"] if cached else 0
                     had_cache_hits = True
                     self.append_log(
-                        f"[CACHE] {quartier}, {ville} : déjà en cache ({nb} commodités) — ignoré."
+                        f"[CACHE] {quartier}, {ville} : déjà traité ({nb} commodités) — ignoré."
                     )
+                    record_completed_key(pair_key)
                     with self.lock:
                         self.processed = idx
                     continue
@@ -200,6 +214,8 @@ class ExtractionRunner:
                         # Sauvegarde immédiate et atomique dans le fichier Excel d'origine
                         if save_to_excel and source_excel_path:
                             self._sync_excel_file(source_excel_path, config.max_commodites)
+                        if statut != "STOPPED":
+                            record_completed_key(pair_key)
 
                     if statut == "SUCCESS":
                         self.append_log(
@@ -317,6 +333,29 @@ def load_input_dataframe(
     return pd.DataFrame(unique_rows), None
 
 
+def pick_local_excel_file() -> Optional[str]:
+    """Ouvre la boîte de dialogue Windows native pour sélectionner le fichier Excel d'origine."""
+    script = (
+        "import tkinter as tk; from tkinter import filedialog; "
+        "root = tk.Tk(); root.withdraw(); root.attributes('-topmost', True); "
+        "path = filedialog.askopenfilename("
+        "title='Sélectionner le fichier Excel des quartiers (.xlsx)', "
+        "filetypes=[('Fichiers Excel', '*.xlsx *.xls'), ('Tous les fichiers', '*.*')]"
+        "); root.destroy(); print(path)"
+    )
+    try:
+        res = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        chosen = (res.stdout or "").strip()
+        return chosen if chosen else None
+    except Exception:
+        return None
+
+
 def persist_uploaded_as_excel(file_bytes: bytes, filename: str) -> Path:
     """Enregistre un fichier importé dans data/exports/ au format .xlsx pour sauvegarde incrémentale."""
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -396,6 +435,7 @@ if not st.session_state.auto_resume_checked:
                 source_excel_path=src_path,
                 save_to_excel=bool(pending.get("save_to_excel", True)),
                 resumed_after_outage=True,
+                completed_keys=pending.get("completed_keys") or [],
             )
 
 snap = runner.snapshot()
@@ -419,17 +459,40 @@ if st.session_state.resumed_banner:
 with st.sidebar:
     st.header("1. Fichier Excel des quartiers")
 
-    # Option 1 : Chemin local exact du fichier Excel d'origine (écriture directe au fur et à mesure)
+    # Option 1 (Recommandée) : Sélecteur Windows natif pour écrire directement dans le fichier Excel d'origine
+    if st.button(
+        "Parcourir le fichier Excel d'origine (.xlsx)…",
+        icon=":material/folder_open:",
+        type="primary",
+        width="stretch",
+        disabled=is_running,
+        key="btn_browse_local_excel",
+        help="Ouvre l'Explorateur Windows pour sélectionner votre fichier Excel d'origine et y écrire après chaque quartier.",
+    ):
+        picked = pick_local_excel_file()
+        if picked:
+            clean_path = Path(picked)
+            if clean_path.exists():
+                df_loaded, err = load_input_dataframe(clean_path.read_bytes(), clean_path.name)
+                if err:
+                    st.error(err, title="Erreur de lecture du fichier")
+                else:
+                    st.session_state.input_df = df_loaded
+                    st.session_state.input_filename = clean_path.name
+                    st.session_state.source_excel_path = str(clean_path.resolve())
+                    st.rerun()
+
+    # Saisie manuelle du chemin local (alternative au bouton Parcourir)
     local_path_input = st.text_input(
-        "Chemin du fichier Excel d'origine (.xlsx)",
+        "Ou coller le chemin du fichier Excel (.xlsx)",
         value=st.session_state.source_excel_path,
         placeholder=r"Ex: D:\MesFichiers\quartiers_cameroun.xlsx",
-        help="Les résultats sont enregistrés directement dans ce fichier après chaque quartier extrait.",
+        help="Les résultats (commodités + descriptions FR/EN) sont enregistrés directement dans ce fichier après chaque quartier.",
         disabled=is_running,
         key="input_local_excel_path",
     )
     if st.button(
-        "Charger ce fichier Excel local",
+        "Charger ce chemin local",
         icon=":material/file_open:",
         width="stretch",
         disabled=is_running or not local_path_input.strip(),
@@ -448,11 +511,11 @@ with st.sidebar:
                 st.session_state.source_excel_path = str(clean_path.resolve())
                 st.rerun()
 
-    # Option 2 : Upload par glisser-déposer (sauvegarde automatique dans data/exports/)
+    # Option 2 : Upload par glisser-déposer (crée une copie mise à jour dans data/exports/)
     uploaded = st.file_uploader(
-        "Ou importer un fichier (.xlsx / .csv)",
+        "Ou glisser-déposer un fichier (copie mise à jour dans data/exports/)",
         type=["xlsx", "csv"],
-        help="Colonnes obligatoires : Ville et Quartier (insensible à la casse).",
+        help="Par sécurité navigateur, le glisser-déposer enregistre une copie mise à jour en direct dans data/exports/. Utilisez « Parcourir » ci-dessus pour modifier directement votre fichier d'origine.",
         disabled=is_running,
         key="file_uploader_quartiers",
     )
@@ -602,9 +665,22 @@ with k4:
         st.metric("Total commodités extraites", stats["total_commodites"])
 
 if st.session_state.source_excel_path and save_to_excel_live:
-    st.caption(
-        f":material/save: Sauvegarde incrémentale active vers : `{st.session_state.source_excel_path}`"
-    )
+    p_col1, p_col2 = st.columns([4, 1], vertical_alignment="center")
+    with p_col1:
+        st.caption(
+            f":material/save: Sauvegarde incrémentale active (commodités + descriptions FR/EN) vers : "
+            f"`{st.session_state.source_excel_path}`"
+        )
+    with p_col2:
+        if st.button(
+            "Ouvrir le dossier",
+            icon=":material/folder:",
+            width="stretch",
+            key="btn_open_excel_folder",
+        ):
+            target_dir = Path(st.session_state.source_excel_path).parent
+            if target_dir.exists():
+                os.startfile(str(target_dir))
 
 st.subheader("3. Contrôles d'exécution")
 c_start, c_stop, c_clear = st.columns([2, 1.5, 1.5])
