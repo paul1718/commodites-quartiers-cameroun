@@ -6,7 +6,7 @@ Application locale légère pour Windows (optimisée 8 Go RAM) permettant d'extr
 
 - **Import Excel (`.xlsx`) ou CSV (`.csv`)** avec détection insensible à la casse des colonnes `Ville` et `Quartier` + fichier d'exemple prêt à l'emploi (`data/exemple_quartiers.xlsx`).
 - **Seuils Minimum / Maximum configurables** (défaut : `8` à `15` commodités par quartier) avec élargissement progressif automatique si `< Minimum` et sélection équilibrée multi-catégories si `> Maximum`.
-- **10 catégories de commodités** pré-configurées (écoles/universités, hôpitaux/pharmacies, supermarchés/marchés, banques/GAB, stations-service, restaurants/boulangeries, lieux de culte/carrefours, sécurité : commissariats et brigades de gendarmerie, services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, et agences de voyages interurbains).
+- **12 catégories de commodités** pré-configurées (écoles/universités, hôpitaux/pharmacies, supermarchés/marchés, banques/GAB, stations-service, restaurants/boulangeries, lieux de culte/carrefours, sécurité : commissariats et brigades de gendarmerie, services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, agences de voyages interurbains, quincailleries et dépôts de matériaux, pressings et blanchisseries).
 - **Anti-blocage & optimisation 8 Go RAM** : délais aléatoires configurables, User-Agent Windows moderne, acceptation automatique des cookies Google, blocage des ressources lourdes (images/médias/polices), rotation du contexte Chromium tous les 20 quartiers et 2 tentatives automatiques en cas de timeout réseau.
 - **Cache SQLite temps réel** (`data/cache_commodites.db`) : reprise instantanée après interruption et bouton **Arrêter proprement**.
 - **Formatage SEO/GEO anti-duplication** :

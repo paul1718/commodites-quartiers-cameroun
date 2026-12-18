@@ -25,6 +25,8 @@ CATEGORY_THEMES_FR: Dict[str, str] = {
     "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "sécurité publique et forces de l'ordre",
     "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.": "services administratifs et démarches publiques",
     "Agences de voyages interurbains": "agences de voyages interurbains et transport",
+    "Quincailleries et dépôts de matériaux": "quincailleries et matériaux de construction",
+    "Pressings et blanchisseries": "pressings et services de blanchisserie",
     "Autres commodités": "services de proximité",
 }
 
@@ -39,6 +41,8 @@ CATEGORY_THEMES_EN: Dict[str, str] = {
     "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "public safety and law enforcement",
     "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.": "administrative services and public offices",
     "Agences de voyages interurbains": "intercity travel agencies and bus terminals",
+    "Quincailleries et dépôts de matériaux": "hardware stores and building materials",
+    "Pressings et blanchisseries": "dry cleaners and laundry services",
     "Autres commodités": "nearby essential services",
 }
 
@@ -140,6 +144,8 @@ def generate_description_fr(
         "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
         "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.",
         "Agences de voyages interurbains",
+        "Quincailleries et dépôts de matériaux",
+        "Pressings et blanchisseries",
         "Autres commodités",
     ]
     for grp in ordered_groups:
@@ -227,6 +233,8 @@ def generate_description_en(
         "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
         "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.",
         "Agences de voyages interurbains",
+        "Quincailleries et dépôts de matériaux",
+        "Pressings et blanchisseries",
         "Autres commodités",
     ]
     for grp in ordered_groups:

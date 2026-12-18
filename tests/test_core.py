@@ -159,7 +159,7 @@ class TestScraperHelpers(unittest.TestCase):
         self.assertEqual(len(norm_names), len(set(norm_names)))
 
     def test_categories_config_complete(self) -> None:
-        self.assertEqual(len(CATEGORIES_CONFIG), 10)
+        self.assertEqual(len(CATEGORIES_CONFIG), 12)
         self.assertIn(
             "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
             CATEGORIES_CONFIG,
@@ -170,6 +170,14 @@ class TestScraperHelpers(unittest.TestCase):
         )
         self.assertIn(
             "Agences de voyages interurbains",
+            CATEGORIES_CONFIG,
+        )
+        self.assertIn(
+            "Quincailleries et dépôts de matériaux",
+            CATEGORIES_CONFIG,
+        )
+        self.assertIn(
+            "Pressings et blanchisseries",
             CATEGORIES_CONFIG,
         )
 

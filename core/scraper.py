@@ -41,6 +41,14 @@ CATEGORIES_CONFIG: Dict[str, List[str]] = {
         "agence de voyage bus",
         "gare routière transport interurbain",
     ],
+    "Quincailleries et dépôts de matériaux": [
+        "quincaillerie matériaux de construction",
+        "dépôt de matériaux ciment",
+    ],
+    "Pressings et blanchisseries": [
+        "pressing blanchisserie",
+        "laverie pressing",
+    ],
 }
 
 # Requêtes d'élargissement progressif si le total < Minimum
