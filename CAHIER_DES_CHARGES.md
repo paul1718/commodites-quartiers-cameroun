@@ -42,6 +42,7 @@ L'interface est intégralement en français (`app.py`) et contient :
      * Lieux de culte et repères majeurs (carrefours)
      * Sécurité : Commissariats de sécurité publique, brigades de gendarmerie
      * Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.
+     * Agences de voyages interurbains
    * **Délai anti-blocage** (curseur min/max en secondes entre deux requêtes, défaut : `2s` à `5s`).
 3. **Contrôles d'exécution :**
    * Bouton **Démarrer / Reprendre l'extraction** (exécuté en thread dédié pour garder l'UI fluide).
@@ -135,3 +136,4 @@ camerounmaison-amenities/
 * **v1.0.4 (2026-12-16) :** Correction du bug de guillemets `cmd.exe` dans `run.bat` via l'introduction du lanceur Python dédié `launch.py` (détection fiable du port libre à partir de `8502` et maintien de la fenêtre en cas d'erreur).
 * **v1.0.5 (2026-12-18) :** Ajout de la 8e catégorie de commodités : **Sécurité : Commissariats de sécurité publique, brigades de gendarmerie** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
 * **v1.0.6 (2026-12-18) :** Ajout de la 9e catégorie de commodités : **Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
+* **v1.0.7 (2026-12-18) :** Ajout de la 10e catégorie de commodités : **Agences de voyages interurbains** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).

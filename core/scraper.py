@@ -37,6 +37,10 @@ CATEGORIES_CONFIG: Dict[str, List[str]] = {
         "mairie sous-préfecture préfecture",
         "centre des impôts",
     ],
+    "Agences de voyages interurbains": [
+        "agence de voyage bus",
+        "gare routière transport interurbain",
+    ],
 }
 
 # Requêtes d'élargissement progressif si le total < Minimum

@@ -24,6 +24,7 @@ CATEGORY_THEMES_FR: Dict[str, str] = {
     "Lieux de culte et repères majeurs (carrefours)": "repères locaux et lieux de culte",
     "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "sécurité publique et forces de l'ordre",
     "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.": "services administratifs et démarches publiques",
+    "Agences de voyages interurbains": "agences de voyages interurbains et transport",
     "Autres commodités": "services de proximité",
 }
 
@@ -37,6 +38,7 @@ CATEGORY_THEMES_EN: Dict[str, str] = {
     "Lieux de culte et repères majeurs (carrefours)": "local landmarks and places of worship",
     "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "public safety and law enforcement",
     "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.": "administrative services and public offices",
+    "Agences de voyages interurbains": "intercity travel agencies and bus terminals",
     "Autres commodités": "nearby essential services",
 }
 
@@ -137,6 +139,7 @@ def generate_description_fr(
         "Lieux de culte et repères majeurs (carrefours)",
         "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
         "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.",
+        "Agences de voyages interurbains",
         "Autres commodités",
     ]
     for grp in ordered_groups:
@@ -223,6 +226,7 @@ def generate_description_en(
         "Lieux de culte et repères majeurs (carrefours)",
         "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
         "Services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, etc.",
+        "Agences de voyages interurbains",
         "Autres commodités",
     ]
     for grp in ordered_groups:
