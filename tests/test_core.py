@@ -159,7 +159,11 @@ class TestScraperHelpers(unittest.TestCase):
         self.assertEqual(len(norm_names), len(set(norm_names)))
 
     def test_categories_config_complete(self) -> None:
-        self.assertEqual(len(CATEGORIES_CONFIG), 7)
+        self.assertEqual(len(CATEGORIES_CONFIG), 8)
+        self.assertIn(
+            "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
+            CATEGORIES_CONFIG,
+        )
 
     def test_relevance_sort_key(self) -> None:
         rated = {"note": "4.5", "avis": "100", "adresse_ou_repere": "A"}

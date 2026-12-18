@@ -29,6 +29,10 @@ CATEGORIES_CONFIG: Dict[str, List[str]] = {
     "Stations-service": ["station service"],
     "Restaurants et boulangeries": ["restaurant", "boulangerie"],
     "Lieux de culte et repères majeurs (carrefours)": ["église mosquée", "carrefour"],
+    "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": [
+        "commissariat de police",
+        "brigade de gendarmerie",
+    ],
 }
 
 # Requêtes d'élargissement progressif si le total < Minimum

@@ -22,6 +22,7 @@ CATEGORY_THEMES_FR: Dict[str, str] = {
     "Stations-service": "mobilité et stations-service",
     "Restaurants et boulangeries": "restauration et vie conviviale",
     "Lieux de culte et repères majeurs (carrefours)": "repères locaux et lieux de culte",
+    "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "sécurité publique et forces de l'ordre",
     "Autres commodités": "services de proximité",
 }
 
@@ -33,6 +34,7 @@ CATEGORY_THEMES_EN: Dict[str, str] = {
     "Stations-service": "fuel stations and urban mobility",
     "Restaurants et boulangeries": "dining and local bakeries",
     "Lieux de culte et repères majeurs (carrefours)": "local landmarks and places of worship",
+    "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie": "public safety and law enforcement",
     "Autres commodités": "nearby essential services",
 }
 
@@ -131,6 +133,7 @@ def generate_description_fr(
         "Stations-service",
         "Restaurants et boulangeries",
         "Lieux de culte et repères majeurs (carrefours)",
+        "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
         "Autres commodités",
     ]
     for grp in ordered_groups:
@@ -215,6 +218,7 @@ def generate_description_en(
         "Stations-service",
         "Restaurants et boulangeries",
         "Lieux de culte et repères majeurs (carrefours)",
+        "Sécurité : Commissariats de sécurité publique, brigades de gendarmerie",
         "Autres commodités",
     ]
     for grp in ordered_groups:

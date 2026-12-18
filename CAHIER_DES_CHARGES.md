@@ -40,6 +40,7 @@ L'interface est intégralement en français (`app.py`) et contient :
      * Stations-service
      * Restaurants et boulangeries
      * Lieux de culte et repères majeurs (carrefours)
+     * Sécurité : Commissariats de sécurité publique, brigades de gendarmerie
    * **Délai anti-blocage** (curseur min/max en secondes entre deux requêtes, défaut : `2s` à `5s`).
 3. **Contrôles d'exécution :**
    * Bouton **Démarrer / Reprendre l'extraction** (exécuté en thread dédié pour garder l'UI fluide).
@@ -131,3 +132,4 @@ camerounmaison-amenities/
 * **v1.0.2 (2026-12-16) :** Détection automatique d'un port libre à partir de `8502` dans `run.bat` afin d'éviter tout conflit avec une autre application Streamlit active sur `http://localhost:8501/`.
 * **v1.0.3 (2026-12-16) :** Initialisation du dépôt Git et ajout des règles locales permanentes de synchronisation GitHub obligatoire (`.agents/rules/github-sync.md` et `GEMINI.md`).
 * **v1.0.4 (2026-12-16) :** Correction du bug de guillemets `cmd.exe` dans `run.bat` via l'introduction du lanceur Python dédié `launch.py` (détection fiable du port libre à partir de `8502` et maintien de la fenêtre en cas d'erreur).
+* **v1.0.5 (2026-12-18) :** Ajout de la 8e catégorie de commodités : **Sécurité : Commissariats de sécurité publique, brigades de gendarmerie** (`core/scraper.py`, `core/seo_formatter.py`, interface Streamlit et tests unitaires).
