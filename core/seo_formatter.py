@@ -69,16 +69,17 @@ def build_commodites_json(commodites: Sequence[Dict[str, Any]]) -> str:
     """Sérialise proprement les commodités structurées en JSON UTF-8."""
     cleaned: List[Dict[str, Any]] = []
     for item in commodites:
-        cleaned.append(
-            {
-                "nom": str(item.get("nom") or "").strip(),
-                "categorie": str(item.get("categorie") or "").strip(),
-                "categorie_groupe": str(item.get("categorie_groupe") or "Autres commodités").strip(),
-                "note": str(item.get("note") or "N/A").strip(),
-                "avis": str(item.get("avis") or "0").strip(),
-                "adresse_ou_repere": str(item.get("adresse_ou_repere") or "").strip(),
-            }
-        )
+        entry: Dict[str, Any] = {
+            "nom": str(item.get("nom") or "").strip(),
+            "categorie": str(item.get("categorie") or "").strip(),
+            "categorie_groupe": str(item.get("categorie_groupe") or "Autres commodités").strip(),
+            "note": str(item.get("note") or "N/A").strip(),
+            "avis": str(item.get("avis") or "0").strip(),
+            "adresse_ou_repere": str(item.get("adresse_ou_repere") or "").strip(),
+        }
+        if isinstance(item.get("distance_km"), (int, float)):
+            entry["distance_km"] = round(float(item["distance_km"]), 2)
+        cleaned.append(entry)
     return json.dumps(cleaned, ensure_ascii=False)
 
 

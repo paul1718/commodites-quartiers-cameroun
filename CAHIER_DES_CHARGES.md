@@ -149,3 +149,7 @@ camerounmaison-amenities/
 * **v1.1.0 (2026-12-18) :**
   * **Sauvegarde incrémentale dans le fichier Excel d'origine (`core/excel_sync.py`) :** écriture atomique sécurisée (fichier temporaire + `os.replace`) après chaque quartier extrait, en préservant les colonnes existantes du fichier source.
   * **Reprise automatique après coupure de courant (`core/recovery.py`, `resume_if_interrupted.py`) :** persistance de l'état actif dans `data/session_state.json`, lanceur léger dans le dossier Démarrage Windows (`CamerounMaison_AutoResume.vbs`), attente automatique du retour de la connexion Internet, puis redémarrage de l'application et reprise exacte là où l'extraction s'était arrêtée.
+* **v1.2.0 (2026-12-18) :**
+  * **Filtrage géographique strict anti-erreur de quartier (`core/scraper.py`) :** extraction des coordonnées GPS exactes (`!3d<lat>!4d<lon>`) de chaque marqueur Google Maps + secours OpenStreetMap Nominatim + calcul de distance Haversine avec rayon maximal configurable (`2,5 km` par défaut) et rejet automatique des établissements hors quartier ou d'une autre ville.
+  * **Extraction au-delà du minimum :** scan complet de toutes les catégories sélectionnées jusqu'au `Maximum / quartier` configuré (jamais tronqué au minimum).
+  * **Correction de l'affichage Streamlit (`app.py`) :** suppression de la limite d'aperçu à 5 colonnes (`Commodite_1..5`) — toutes les colonnes réellement extraites s'affichent désormais dans le tableau, avec un nouvel onglet **Détail complet par quartier** incluant la distance exacte en km.

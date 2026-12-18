@@ -26,8 +26,11 @@ from core.scraper import (
     CATEGORIES_CONFIG,
     ScraperConfig,
     deduplicate_and_select,
+    filter_by_neighborhood,
+    haversine_km,
     normalize_place_name,
     parse_coords_from_url,
+    parse_pin_coords_from_url,
     relevance_sort_key,
 )
 from core.seo_formatter import (
@@ -196,6 +199,51 @@ class TestScraperHelpers(unittest.TestCase):
         rated = {"note": "4.5", "avis": "100", "adresse_ou_repere": "A"}
         unrated = {"note": "N/A", "avis": "0", "adresse_ou_repere": "A"}
         self.assertGreater(relevance_sort_key(rated), relevance_sort_key(unrated))
+
+    def test_pin_coords_haversine_and_strict_neighborhood_filter(self) -> None:
+        # Bastos, Yaoundé center
+        bastos_lat, bastos_lon = 3.8924, 11.5142
+        url_near = "https://www.google.com/maps/place/Clinique+Bastos/data=!4m7!3m6!1s0x0:0x0!8m2!3d3.8950!4d11.5160!16s"
+        url_far = "https://www.google.com/maps/place/TotalEnergies+Biyem+Assi/data=!4m7!3m6!1s0x0:0x0!8m2!3d3.8350!4d11.4880!16s"
+
+        p_lat, p_lon = parse_pin_coords_from_url(url_near)
+        self.assertAlmostEqual(p_lat or 0.0, 3.895, places=3)
+        self.assertAlmostEqual(p_lon or 0.0, 11.516, places=3)
+        self.assertLess(haversine_km(bastos_lat, bastos_lon, p_lat or 0.0, p_lon or 0.0), 1.0)
+
+        candidates = [
+            {"nom": "Clinique Bastos", "adresse_ou_repere": "Bastos", "href": url_near},
+            {"nom": "TotalEnergies Biyem Assi", "adresse_ou_repere": "Biyem-Assi", "href": url_far},
+            {"nom": "Pressing Douala", "adresse_ou_repere": "Akwa, Douala", "href": url_near},
+        ]
+        kept, rejected = filter_by_neighborhood(
+            candidates,
+            ville="Yaoundé",
+            quartier="Bastos",
+            center_lat=bastos_lat,
+            center_lon=bastos_lon,
+            max_radius_km=2.5,
+        )
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0]["nom"], "Clinique Bastos")
+        self.assertIn("distance_km", kept[0])
+        self.assertEqual(rejected, 2)
+
+        # Cas sans GPS : rejette les lieux Yaoundé qui polluent Bafia
+        kept_no_gps, rej_no_gps = filter_by_neighborhood(
+            [
+                {"nom": "Restaurant à Yaoundé", "adresse_ou_repere": "Mvog Ada"},
+                {"nom": "Sous-préfecture de Bafia", "adresse_ou_repere": "Centre Bafia"},
+            ],
+            ville="Bafia",
+            quartier="Bafia",
+            center_lat=None,
+            center_lon=None,
+            max_radius_km=2.5,
+        )
+        self.assertEqual(len(kept_no_gps), 1)
+        self.assertEqual(kept_no_gps[0]["nom"], "Sous-préfecture de Bafia")
+        self.assertEqual(rej_no_gps, 1)
 
 
 class TestSeoFormatter(unittest.TestCase):

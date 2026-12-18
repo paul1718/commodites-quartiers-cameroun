@@ -375,6 +375,7 @@ if not st.session_state.auto_resume_checked:
             recovered_cfg = ScraperConfig(
                 min_commodites=int(cfg_dict.get("min_commodites", 8)),
                 max_commodites=int(cfg_dict.get("max_commodites", 15)),
+                max_radius_km=float(cfg_dict.get("max_radius_km", 2.5)),
                 categories=list(cfg_dict.get("categories") or CATEGORIES_CONFIG.keys()),
                 delay_min=float(cfg_dict.get("delay_min", 2.0)),
                 delay_max=float(cfg_dict.get("delay_max", 5.0)),
@@ -522,6 +523,17 @@ with st.sidebar:
             key="input_max_commodites",
         )
 
+    max_radius_km = st.slider(
+        "Rayon maximal autour du quartier (km)",
+        min_value=0.5,
+        max_value=10.0,
+        value=2.5,
+        step=0.5,
+        help="Filtre géographique strict : tout établissement situé au-delà de ce rayon est rejeté.",
+        disabled=is_running,
+        key="slider_max_radius_km",
+    )
+
     delay_range = st.slider(
         "Délai anti-blocage (secondes)",
         min_value=1.0,
@@ -610,6 +622,7 @@ with c_start:
         cfg = ScraperConfig(
             min_commodites=int(min_commodites),
             max_commodites=int(max_commodites),
+            max_radius_km=float(max_radius_km),
             categories=selected_categories,
             delay_min=float(delay_range[0]),
             delay_max=float(delay_range[1]),
@@ -709,11 +722,17 @@ def live_monitor_section() -> None:
         export_df = build_export_dataframe(records, max_commodites=int(max_commodites))
 
         st.subheader(f"5. Aperçu des résultats ({len(records)} quartier(s) en base)")
-        tab_table, tab_seo = st.tabs(
-            [":material/table_view: Tableau des commodités", ":material/article: Aperçu SEO / GEO (FR & EN)"]
+        tab_table, tab_detail, tab_seo = st.tabs(
+            [
+                ":material/table_view: Tableau des commodités",
+                ":material/list: Détail complet par quartier",
+                ":material/article: Aperçu SEO / GEO (FR & EN)",
+            ]
         )
 
         with tab_table:
+            max_actual = max((int(r.get("nb_commodites", 0)) for r in records), default=0)
+            visible_count = max(1, min(max_actual, int(max_commodites)))
             preview_cols = [
                 "Ville",
                 "Quartier",
@@ -723,10 +742,43 @@ def live_monitor_section() -> None:
                 "Nb_Commodites",
             ] + [
                 f"Commodite_{i}"
-                for i in range(1, min(6, int(max_commodites) + 1))
+                for i in range(1, visible_count + 1)
                 if f"Commodite_{i}" in export_df.columns
             ]
+            st.caption(
+                f"Affichage de toutes les colonnes extraites (Commodite_1 à Commodite_{visible_count})."
+            )
             st.dataframe(export_df[preview_cols], width="stretch", hide_index=True)
+
+        with tab_detail:
+            labels = [f"{r['quartier']} ({r['ville']}) — {r['nb_commodites']} commodités" for r in records]
+            selected_idx = st.selectbox(
+                "Sélectionner un quartier pour inspecter toutes ses commodités",
+                options=list(range(len(records))),
+                format_func=lambda i: labels[i],
+                key="select_detail_quartier",
+            )
+            rec_sel = records[int(selected_idx)]
+            items_sel = rec_sel.get("commodites") or []
+            if items_sel:
+                detail_df = pd.DataFrame(
+                    [
+                        {
+                            "N°": idx,
+                            "Nom": it.get("nom", ""),
+                            "Catégorie": it.get("categorie", ""),
+                            "Groupe": it.get("categorie_groupe", ""),
+                            "Note": it.get("note", "N/A"),
+                            "Avis": it.get("avis", "0"),
+                            "Distance (km)": it.get("distance_km", ""),
+                            "Adresse / Repère": it.get("adresse_ou_repere", ""),
+                        }
+                        for idx, it in enumerate(items_sel, start=1)
+                    ]
+                )
+                st.dataframe(detail_df, width="stretch", hide_index=True)
+            else:
+                st.info("Aucune commodité enregistrée pour ce quartier.")
 
         with tab_seo:
             for _, row in export_df.head(10).iterrows():

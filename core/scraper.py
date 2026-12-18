@@ -1,7 +1,9 @@
-"""Moteur de scraping Google Maps via Playwright (headless, optimisé Windows 8 Go RAM)."""
+"""Moteur de scraping Google Maps via Playwright (headless, optimisé Windows 8 Go RAM, filtrage géo strict)."""
 
 from __future__ import annotations
 
+import json
+import math
 import random
 import re
 import time
@@ -10,6 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 from playwright.sync_api import (
     Browser,
@@ -20,7 +23,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
-# Configuration des 7 catégories ciblées du Cahier des Charges
+# Configuration des 13 catégories ciblées du Cahier des Charges
 CATEGORIES_CONFIG: Dict[str, List[str]] = {
     "Écoles, lycées et universités": ["école lycée", "université"],
     "Hôpitaux, cliniques et pharmacies": ["hôpital clinique", "pharmacie"],
@@ -55,15 +58,40 @@ CATEGORIES_CONFIG: Dict[str, List[str]] = {
     ],
 }
 
-# Requêtes d'élargissement progressif si le total < Minimum
+# Requêtes d'élargissement STRICTEMENT ancrées sur le quartier (jamais ville entière)
 BROADENING_QUERIES: List[Tuple[str, int]] = [
-    ("commodités {quartier} {ville} Cameroun", 14),
-    ("commerce {quartier} {ville} Cameroun", 14),
-    ("services {quartier} {ville} Cameroun", 14),
-    ("points d'intérêt {quartier} {ville} Cameroun", 13),
-    ("pharmacie école supermarché {quartier} {ville} Cameroun", 13),
-    ("centre commercial banque restaurant {ville} Cameroun", 13),
+    ("commodités {zone} Cameroun", 15),
+    ("commerce {zone} Cameroun", 15),
+    ("services {zone} Cameroun", 15),
+    ("points d'intérêt {zone} Cameroun", 14),
 ]
+
+# Principales villes du Cameroun utilisées pour rejeter les résultats hors-ville manifestes
+MAJOR_CAMEROON_CITIES = (
+    "yaounde",
+    "douala",
+    "bafoussam",
+    "bamenda",
+    "garoua",
+    "maroua",
+    "ngaoundere",
+    "bertoua",
+    "ebolowa",
+    "buea",
+    "limbe",
+    "kribi",
+    "kumba",
+    "nkongsamba",
+    "edea",
+    "dschang",
+    "foumban",
+    "mbouda",
+    "sangmelima",
+    "mbalmayo",
+    "bafia",
+    "obala",
+    "akonolinga",
+)
 
 USER_AGENT_WINDOWS = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -75,6 +103,7 @@ CONTEXT_ROTATION_LIMIT = 20
 MAX_RETRIES = 2  # 2 tentatives automatiques supplémentaires après échec (3 essais max)
 
 COORDS_REGEX = re.compile(r"@(-?\d+\.\d+),(-?\d+\.\d+),(\d+(?:\.\d+)?)(z|m)")
+PIN_COORDS_REGEX = re.compile(r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)")
 
 
 @dataclass
@@ -83,6 +112,7 @@ class ScraperConfig:
 
     min_commodites: int = 8
     max_commodites: int = 15
+    max_radius_km: float = 2.5
     categories: List[str] = field(default_factory=lambda: list(CATEGORIES_CONFIG.keys()))
     delay_min: float = 2.0
     delay_max: float = 5.0
@@ -92,7 +122,7 @@ class ScraperConfig:
 
 
 def normalize_place_name(name: str) -> str:
-    """Normalise un nom d'établissement pour le dédoublonnage robuste."""
+    """Normalise un nom d'établissement ou de lieu pour les comparaisons robustes."""
     if not name:
         return ""
     cleaned = " ".join(str(name).strip().split())
@@ -102,10 +132,32 @@ def normalize_place_name(name: str) -> str:
     return " ".join(alnum.split())
 
 
-def parse_coords_from_url(url: str) -> Tuple[Optional[float], Optional[float]]:
-    """Extrait (latitude, longitude) depuis une URL Google Maps (@lat,lon,zoom)."""
+def parse_pin_coords_from_url(url: str) -> Tuple[Optional[float], Optional[float]]:
+    """Extrait les coordonnées exactes du marqueur (!3d<lat>!4d<lon>) depuis une URL Google Maps."""
     if not url:
         return None, None
+    matches = PIN_COORDS_REGEX.findall(url)
+    if not matches:
+        return None, None
+    try:
+        lat_str, lon_str = matches[-1]
+        lat = round(float(lat_str), 6)
+        lon = round(float(lon_str), 6)
+        if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+            return lat, lon
+    except ValueError:
+        pass
+    return None, None
+
+
+def parse_coords_from_url(url: str) -> Tuple[Optional[float], Optional[float]]:
+    """Extrait (latitude, longitude) depuis une URL Google Maps (priorité au marqueur !3d/!4d, puis @lat,lon)."""
+    if not url:
+        return None, None
+    pin_lat, pin_lon = parse_pin_coords_from_url(url)
+    if pin_lat is not None and pin_lon is not None:
+        return pin_lat, pin_lon
+
     match = COORDS_REGEX.search(url)
     if not match:
         return None, None
@@ -115,6 +167,62 @@ def parse_coords_from_url(url: str) -> Tuple[Optional[float], Optional[float]]:
         return lat, lon
     except ValueError:
         return None, None
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Calcule la distance orthodromique en kilomètres entre deux points GPS."""
+    r = 6371.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dphi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2.0) ** 2
+    )
+    return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def is_in_cameroon_bounds(lat: Optional[float], lon: Optional[float]) -> bool:
+    """Vérifie que les coordonnées GPS se situent bien au Cameroun."""
+    if lat is None or lon is None:
+        return False
+    return 1.5 <= lat <= 13.5 and 8.0 <= lon <= 16.5
+
+
+def geolocate_via_nominatim(
+    ville: str, quartier: str
+) -> Tuple[Optional[float], Optional[float]]:
+    """Géolocalisation gratuite de secours via OpenStreetMap Nominatim (restreint au Cameroun)."""
+    v_clean = str(ville).strip()
+    q_clean = str(quartier).strip()
+    queries = []
+    if normalize_place_name(q_clean) != normalize_place_name(v_clean):
+        queries.append(f"{q_clean}, {v_clean}, Cameroon")
+    queries.append(f"{q_clean}, Cameroon")
+    if normalize_place_name(v_clean) != normalize_place_name(q_clean):
+        queries.append(f"{v_clean}, Cameroon")
+
+    for q in queries:
+        try:
+            url = (
+                "https://nominatim.openstreetmap.org/search"
+                f"?q={quote(q)}&countrycodes=cm&format=json&limit=1"
+            )
+            req = Request(
+                url,
+                headers={"User-Agent": "CamerounMaisonAmenitiesExtractor/1.1 (local)"},
+            )
+            with urlopen(req, timeout=8.0) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            if isinstance(data, list) and data:
+                lat = round(float(data[0]["lat"]), 6)
+                lon = round(float(data[0]["lon"]), 6)
+                if is_in_cameroon_bounds(lat, lon):
+                    return lat, lon
+        except Exception:
+            continue
+    return None, None
 
 
 def _parse_float_note(note_str: Any) -> Tuple[int, float]:
@@ -146,12 +254,115 @@ def _parse_int_avis(avis_str: Any) -> int:
         return 0
 
 
-def relevance_sort_key(item: Dict[str, Any]) -> Tuple[int, float, int, int]:
-    """Clé de tri décroissante : présence de note, valeur de note, nb d'avis, présence d'adresse."""
+def relevance_sort_key(item: Dict[str, Any]) -> Tuple[int, float, int, int, float]:
+    """Clé de tri décroissante : présence de note, note, nb d'avis, adresse, proximité."""
     has_note, note_val = _parse_float_note(item.get("note"))
     avis_val = _parse_int_avis(item.get("avis"))
     has_addr = 1 if str(item.get("adresse_ou_repere") or "").strip() else 0
-    return (has_note, note_val, avis_val, has_addr)
+    dist = item.get("distance_km")
+    proximity_bonus = -float(dist) if isinstance(dist, (int, float)) else -99.0
+    return (has_note, note_val, avis_val, has_addr, proximity_bonus)
+
+
+def filter_by_neighborhood(
+    candidates: Sequence[Dict[str, Any]],
+    ville: str,
+    quartier: str,
+    center_lat: Optional[float],
+    center_lon: Optional[float],
+    max_radius_km: float = 2.5,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """
+    Filtre strictement les commodités appartenant réellement au quartier cible :
+    1. Si GPS du quartier et GPS du lieu disponibles : rejette tout lieu au-delà de max_radius_km.
+    2. Rejette tout lieu dont le nom ou l'adresse mentionne explicitement une autre grande ville du Cameroun.
+    3. Si le GPS du quartier n'a pas pu être résolu : n'accepte que les lieux mentionnant explicitement
+       le nom du quartier ou de la ville cible (empêche les faux résultats issus de la géolocalisation IP).
+    Retourne (liste_valide, nb_rejetés).
+    """
+    v_norm = normalize_place_name(ville)
+    q_norm = normalize_place_name(quartier)
+    q_tokens = [tok for tok in q_norm.split() if len(tok) >= 3]
+    v_tokens = [tok for tok in v_norm.split() if len(tok) >= 3]
+
+    # Villes majeures qui ne correspondent PAS à la cible
+    forbidden_cities = [
+        city
+        for city in MAJOR_CAMEROON_CITIES
+        if city not in v_norm and city not in q_norm
+    ]
+
+    kept: List[Dict[str, Any]] = []
+    rejected = 0
+
+    for item in candidates:
+        nom = str(item.get("nom") or "").strip()
+        addr = str(item.get("adresse_ou_repere") or "").strip()
+        nom_norm = normalize_place_name(nom)
+        combined_norm = f" {nom_norm} {normalize_place_name(addr)} "
+
+        # Ignorer le nom du quartier lui-même s'il ressort en fiche unique
+        if not nom_norm or nom_norm == q_norm:
+            rejected += 1
+            continue
+
+        # 1. Rejet si le nom ou l'adresse mentionne explicitement une autre grande ville
+        mentions_other_city = any(
+            f" {other_city} " in combined_norm for other_city in forbidden_cities
+        )
+        if mentions_other_city:
+            rejected += 1
+            continue
+
+        # Extraire coordonnées GPS exactes du lieu si présentes
+        p_lat = item.get("lat")
+        p_lon = item.get("lon")
+        if (p_lat is None or p_lon is None) and item.get("href"):
+            p_lat, p_lon = parse_pin_coords_from_url(str(item.get("href")))
+
+        # 2. Filtrage par distance Haversine exacte si les deux GPS sont connus
+        if (
+            center_lat is not None
+            and center_lon is not None
+            and p_lat is not None
+            and p_lon is not None
+        ):
+            dist = round(haversine_km(center_lat, center_lon, float(p_lat), float(p_lon)), 2)
+            if dist > max_radius_km:
+                rejected += 1
+                continue
+            enriched = dict(item)
+            enriched["distance_km"] = dist
+            kept.append(enriched)
+            continue
+
+        # 3. Si le centre GPS du quartier est connu mais la carte n'a pas d'URL GPS,
+        # exiger la mention textuelle du quartier ou de la ville
+        if center_lat is not None and center_lon is not None:
+            mentions_target = (
+                (q_norm and q_norm in combined_norm)
+                or (v_norm and v_norm in combined_norm)
+                or any(f" {t} " in combined_norm for t in q_tokens)
+            )
+            if not mentions_target:
+                rejected += 1
+                continue
+            kept.append(dict(item))
+            continue
+
+        # 4. Si AUCUN GPS du quartier n'a pu être résolu : filtrage textuel strict
+        mentions_target = (
+            (q_norm and q_norm in combined_norm)
+            or (v_norm and v_norm in combined_norm)
+            or any(f" {t} " in combined_norm for t in q_tokens)
+            or any(f" {t} " in combined_norm for t in v_tokens)
+        )
+        if not mentions_target:
+            rejected += 1
+            continue
+        kept.append(dict(item))
+
+    return kept, rejected
 
 
 def deduplicate_and_select(
@@ -170,18 +381,23 @@ def deduplicate_and_select(
         if not key or len(key) < 2:
             continue
 
-        # Standardiser les champs
         _, note_val = _parse_float_note(item.get("note"))
         note_clean = f"{note_val:.1f}" if note_val > 0 else "N/A"
         avis_clean = str(_parse_int_avis(item.get("avis")))
-        candidate = {
+        candidate: Dict[str, Any] = {
             "nom": nom,
-            "categorie": str(item.get("categorie") or item.get("categorie_groupe") or "Service").strip(),
-            "categorie_groupe": str(item.get("categorie_groupe") or "Autres commodités").strip(),
+            "categorie": str(
+                item.get("categorie") or item.get("categorie_groupe") or "Service"
+            ).strip(),
+            "categorie_groupe": str(
+                item.get("categorie_groupe") or "Autres commodités"
+            ).strip(),
             "note": note_clean,
             "avis": avis_clean,
             "adresse_ou_repere": str(item.get("adresse_ou_repere") or "").strip(),
         }
+        if isinstance(item.get("distance_km"), (int, float)):
+            candidate["distance_km"] = round(float(item["distance_km"]), 2)
 
         existing = best_by_name.get(key)
         if existing is None or relevance_sort_key(candidate) > relevance_sort_key(existing):
@@ -204,14 +420,12 @@ def deduplicate_and_select(
     for grp_items in by_group.values():
         grp_items.sort(key=relevance_sort_key, reverse=True)
 
-    # Ordonner les groupes par qualité de leur meilleur établissement
     ordered_groups = sorted(
         by_group.keys(),
         key=lambda g: relevance_sort_key(by_group[g][0]),
         reverse=True,
     )
 
-    # Sélection round-robin équilibrée entre les catégories
     selected: List[Dict[str, Any]] = []
     idx_per_group: Dict[str, int] = {g: 0 for g in ordered_groups}
 
@@ -228,7 +442,6 @@ def deduplicate_and_select(
         if not added_this_round:
             break
 
-    # Tri final par pertinence pour une présentation propre
     selected.sort(key=relevance_sort_key, reverse=True)
     return selected
 
@@ -297,7 +510,6 @@ class GoogleMapsScraper:
             java_script_enabled=True,
         )
 
-        # Réduire drastiquement l'empreinte RAM et la bande passante
         def _block_heavy_assets(route: Any) -> None:
             if route.request.resource_type in ("image", "media", "font"):
                 route.abort()
@@ -425,36 +637,74 @@ class GoogleMapsScraper:
                     return False
         return False
 
+    @staticmethod
+    def _build_zone_label(ville: str, quartier: str) -> str:
+        """Évite la répétition 'Akak, Akak' quand Ville == Quartier."""
+        if normalize_place_name(ville) == normalize_place_name(quartier):
+            return quartier.strip()
+        return f"{quartier.strip()}, {ville.strip()}"
+
     def geolocate_quartier(
         self, ville: str, quartier: str
     ) -> Tuple[Optional[float], Optional[float]]:
-        """Recherche '{Quartier}, {Ville}, Cameroun' sur Google Maps et extrait @lat,lon."""
-        query = f"{quartier}, {ville}, Cameroun"
+        """Géolocalise précisément le quartier via Google Maps (marqueur !3d/!4d ou @lat,lon), avec secours Nominatim."""
+        zone = self._build_zone_label(ville, quartier)
+        query = f"{zone}, Cameroun"
         url = f"https://www.google.com/maps/search/{quote(query)}?hl=fr"
-        if not self._goto_with_retry(url):
-            return None, None
-        assert self._page is not None
 
-        # Attendre la stabilisation de l'URL avec @lat,lon,zoom
-        deadline = time.time() + 10.0
-        while time.time() < deadline:
-            if self.stop_check():
-                return None, None
-            lat, lon = parse_coords_from_url(self._page.url)
-            if lat is not None and lon is not None:
-                return lat, lon
-            time.sleep(0.4)
+        if self._goto_with_retry(url):
+            assert self._page is not None
+            deadline = time.time() + 12.0
+            last_viewport_coords: Tuple[Optional[float], Optional[float]] = (None, None)
 
-        return parse_coords_from_url(self._page.url)
+            while time.time() < deadline:
+                if self.stop_check():
+                    return None, None
+                cur_url = self._page.url or ""
+                # 1. Priorité absolue : coordonnées exactes du marqueur (!3d<lat>!4d<lon>)
+                pin_lat, pin_lon = parse_pin_coords_from_url(cur_url)
+                if is_in_cameroon_bounds(pin_lat, pin_lon):
+                    return pin_lat, pin_lon
+
+                # 2. Si Google Maps affiche une liste de résultats, lire le marqueur du 1er résultat
+                try:
+                    first_href = self._page.evaluate(
+                        """() => {
+                            const a = document.querySelector('a.hfpxzc[href*="!3d"]');
+                            return a ? a.href : '';
+                        }"""
+                    )
+                    if first_href:
+                        c_lat, c_lon = parse_pin_coords_from_url(str(first_href))
+                        if is_in_cameroon_bounds(c_lat, c_lon):
+                            return c_lat, c_lon
+                except Exception:
+                    pass
+
+                # 3. Mémoriser @lat,lon si présent dans l'URL
+                vp_lat, vp_lon = parse_coords_from_url(cur_url)
+                if is_in_cameroon_bounds(vp_lat, vp_lon):
+                    last_viewport_coords = (vp_lat, vp_lon)
+                time.sleep(0.5)
+
+            if is_in_cameroon_bounds(*last_viewport_coords):
+                return last_viewport_coords
+
+        # 4. Secours gratuit OpenStreetMap Nominatim (très fiable pour villages et petits quartiers du Cameroun)
+        nom_lat, nom_lon = geolocate_via_nominatim(ville, quartier)
+        if is_in_cameroon_bounds(nom_lat, nom_lon):
+            self.log(f"[GPS-OSM] Coordonnées résolues via OpenStreetMap : {nom_lat}, {nom_lon}")
+            return nom_lat, nom_lon
+
+        return None, None
 
     def _extract_cards_from_current_page(
         self, categorie_groupe: str, max_scrolls: int = 2
     ) -> List[Dict[str, Any]]:
-        """Extrait les établissements visibles dans le panneau de résultats Google Maps."""
+        """Extrait les établissements visibles et leurs coordonnées GPS exactes depuis Google Maps."""
         assert self._page is not None
         page = self._page
 
-        # Attendre soit la liste de résultats (feed), soit une fiche unique (h1)
         try:
             page.wait_for_selector(
                 'div[role="feed"], h1.DUwDvf, div.Nv2PK',
@@ -463,7 +713,6 @@ class GoogleMapsScraper:
         except PlaywrightTimeoutError:
             return []
 
-        # Défilement léger du panneau de résultats pour charger davantage de lieux
         feed = page.locator('div[role="feed"]').first
         has_feed = False
         try:
@@ -481,19 +730,21 @@ class GoogleMapsScraper:
                 except Exception:
                     break
 
-        # Extraction DOM rapide via JavaScript (évite de multiples aller-retours Python/DOM)
         js_extract = r"""
         (defaultGroup) => {
             const results = [];
             const cards = document.querySelectorAll('div.Nv2PK');
             if (cards.length > 0) {
                 for (const card of cards) {
-                    const nameEl = card.querySelector('div.qBF1Pd') || card.querySelector('a.hfpxzc');
+                    const linkEl = card.querySelector('a.hfpxzc');
+                    const nameEl = card.querySelector('div.qBF1Pd') || linkEl;
                     let nom = '';
                     if (nameEl) {
                         nom = (nameEl.textContent || nameEl.getAttribute('aria-label') || '').trim();
                     }
                     if (!nom) continue;
+
+                    const href = linkEl ? (linkEl.getAttribute('href') || '') : '';
 
                     let note = 'N/A';
                     let avis = '0';
@@ -514,7 +765,6 @@ class GoogleMapsScraper:
                         }
                     }
 
-                    // Extraire catégorie et adresse depuis les lignes secondaires W4Efsd
                     let categorie = '';
                     let adresse = '';
                     const infoRows = card.querySelectorAll('div.W4Efsd');
@@ -532,7 +782,6 @@ class GoogleMapsScraper:
                         }
                     }
 
-                    // Filtrer les fragments pertinents (exclure horaires, notes, avis, prix, téléphones)
                     const ignorePattern = /^(Ouvert|Fermé|Open|Closed|24h|·|\d+[.,]\d+\s*(\([\d\s\u00a0\u202f.,]+\))?|\([\d\s\u00a0\u202f.,]+\)|Aucun avis|No reviews|€+|\$+|[0-9\s+()-]{7,})$/i;
                     const useful = [];
                     for (const part of textParts) {
@@ -562,11 +811,11 @@ class GoogleMapsScraper:
                         categorie_groupe: defaultGroup,
                         note,
                         avis,
-                        adresse_ou_repere: adresse
+                        adresse_ou_repere: adresse,
+                        href
                     });
                 }
             } else {
-                // Cas d'une redirection Google Maps vers une fiche unique
                 const h1 = document.querySelector('h1.DUwDvf');
                 if (h1 && h1.textContent && h1.textContent.trim()) {
                     const nom = h1.textContent.trim();
@@ -580,7 +829,8 @@ class GoogleMapsScraper:
                         categorie_groupe: defaultGroup,
                         note: (noteEl && noteEl.textContent) ? noteEl.textContent.trim().replace(',', '.') : 'N/A',
                         avis: (avisEl && avisEl.textContent) ? avisEl.textContent.trim() : '0',
-                        adresse_ou_repere: (addrEl && addrEl.textContent) ? addrEl.textContent.trim() : ''
+                        adresse_ou_repere: (addrEl && addrEl.textContent) ? addrEl.textContent.trim() : '',
+                        href: window.location.href
                     });
                 }
             }
@@ -618,14 +868,15 @@ class GoogleMapsScraper:
 
     def extract_quartier(self, ville: str, quartier: str) -> Dict[str, Any]:
         """
-        Extrait les commodités d'un quartier en respectant les seuils Min/Max,
-        l'élargissement progressif et le plafonnement équilibré par catégorie.
+        Extrait toutes les commodités réelles du quartier (jusqu'à max_commodites,
+        au-delà du minimum si disponibles) avec filtrage géographique strict (Haversine).
         """
         if self._browser is None:
             self.start()
         self._rotate_context_if_needed()
 
-        self.log(f"[INFO] Géolocalisation de {quartier}, {ville}...")
+        zone = self._build_zone_label(ville, quartier)
+        self.log(f"[INFO] Géolocalisation de {zone}...")
         lat, lon = self.geolocate_quartier(ville, quartier)
         if self.stop_check():
             return {
@@ -639,30 +890,42 @@ class GoogleMapsScraper:
             }
 
         if lat is not None and lon is not None:
-            self.log(f"[GPS] {quartier}, {ville} → {lat}, {lon}")
+            self.log(
+                f"[GPS] {zone} → {lat}, {lon} (rayon strict : {self.config.max_radius_km:.1f} km)"
+            )
         else:
-            self.log(f"[WARN] Coordonnées GPS non détectées pour {quartier}, {ville} (recherche textuelle).")
+            self.log(
+                f"[WARN] GPS introuvable pour {zone} — filtrage textuel strict activé pour éviter tout faux lieu."
+            )
 
-        all_candidates: List[Dict[str, Any]] = []
+        all_valid_candidates: List[Dict[str, Any]] = []
+        total_rejected = 0
         selected_categories = [
             c for c in self.config.categories if c in CATEGORIES_CONFIG
         ] or list(CATEGORIES_CONFIG.keys())
 
-        # Étape 1 : Recherche ciblée par catégorie sélectionnée
+        scroll_depth = (
+            3
+            if self.config.max_commodites >= 50
+            else (2 if self.config.max_commodites > 15 else 1)
+        )
+        per_cat_target = max(
+            4, (self.config.max_commodites // max(1, len(selected_categories))) + 2
+        )
+
+        # Étape 1 : Recherche sur TOUTES les catégories sélectionnées (sans s'arrêter au Minimum)
         for cat_label in selected_categories:
             if self.stop_check():
                 break
             terms = CATEGORIES_CONFIG[cat_label]
-            # Utiliser le terme principal en premier ; le 2e seulement si peu de résultats
             for term_idx, term in enumerate(terms):
                 if self.stop_check():
                     break
                 self._sleep_random()
                 if self.stop_check():
                     break
-                query = f"{term} près de {quartier}, {ville}, Cameroun"
-                scroll_depth = 3 if self.config.max_commodites >= 50 else (2 if self.config.max_commodites > 20 else 1)
-                found = self._search_query(
+                query = f"{term} {zone} Cameroun"
+                raw_found = self._search_query(
                     query=query,
                     categorie_groupe=cat_label,
                     lat=lat,
@@ -670,25 +933,30 @@ class GoogleMapsScraper:
                     zoom=15,
                     max_scrolls=scroll_depth,
                 )
-                # Filtrer le nom du quartier lui-même s'il ressort en fiche unique
-                q_norm = normalize_place_name(quartier)
-                filtered = [
-                    it for it in found if normalize_place_name(it.get("nom", "")) != q_norm
-                ]
-                all_candidates.extend(filtered)
-                # Si le 1er terme a déjà rapporté suffisamment de lieux pour cette catégorie, passer à la suivante
-                per_cat_target = max(3, (self.config.max_commodites // max(1, len(selected_categories))) + 1)
-                if term_idx == 0 and len(filtered) >= per_cat_target:
+                valid_found, rej = filter_by_neighborhood(
+                    candidates=raw_found,
+                    ville=ville,
+                    quartier=quartier,
+                    center_lat=lat,
+                    center_lon=lon,
+                    max_radius_km=self.config.max_radius_km,
+                )
+                total_rejected += rej
+                all_valid_candidates.extend(valid_found)
+
+                # Si le 1er terme a déjà rapporté suffisamment de lieux valides dans le quartier, passer au suivant
+                if term_idx == 0 and len(valid_found) >= per_cat_target:
                     break
 
-        # Dédoublonnage intermédiaire pour vérifier le seuil Minimum
-        deduped_now = deduplicate_and_select(all_candidates, max_commodites=max(self.config.max_commodites, 50))
+        deduped_now = deduplicate_and_select(
+            all_valid_candidates, max_commodites=max(self.config.max_commodites, 100)
+        )
 
-        # Étape 2 : Élargissement progressif si total < Minimum
+        # Étape 2 : Élargissement progressif UNIQUEMENT si total < Minimum (toujours filtré par rayon strict)
         if len(deduped_now) < self.config.min_commodites and not self.stop_check():
             self.log(
-                f"[INFO] {quartier}, {ville} : {len(deduped_now)}/{self.config.min_commodites} "
-                f"commodités — élargissement progressif de la recherche..."
+                f"[INFO] {zone} : {len(deduped_now)}/{self.config.min_commodites} "
+                f"commodités dans le rayon — recherche complémentaire dans le quartier..."
             )
             for template, zoom in BROADENING_QUERIES:
                 if self.stop_check():
@@ -696,8 +964,8 @@ class GoogleMapsScraper:
                 self._sleep_random()
                 if self.stop_check():
                     break
-                broad_query = template.format(quartier=quartier, ville=ville)
-                extra = self._search_query(
+                broad_query = template.format(zone=zone)
+                extra_raw = self._search_query(
                     query=broad_query,
                     categorie_groupe="Autres commodités",
                     lat=lat,
@@ -705,20 +973,31 @@ class GoogleMapsScraper:
                     zoom=zoom,
                     max_scrolls=2,
                 )
-                q_norm = normalize_place_name(quartier)
-                extra_filtered = [
-                    it for it in extra if normalize_place_name(it.get("nom", "")) != q_norm
-                ]
-                all_candidates.extend(extra_filtered)
-                deduped_now = deduplicate_and_select(
-                    all_candidates, max_commodites=max(self.config.max_commodites, 50)
+                extra_valid, rej = filter_by_neighborhood(
+                    candidates=extra_raw,
+                    ville=ville,
+                    quartier=quartier,
+                    center_lat=lat,
+                    center_lon=lon,
+                    max_radius_km=self.config.max_radius_km,
                 )
-                if len(deduped_now) >= self.config.min_commodites:
+                total_rejected += rej
+                all_valid_candidates.extend(extra_valid)
+                deduped_now = deduplicate_and_select(
+                    all_valid_candidates,
+                    max_commodites=max(self.config.max_commodites, 100),
+                )
+                if len(deduped_now) >= self.config.max_commodites:
                     break
 
-        # Étape 3 : Sélection finale équilibrée et plafonnée au Maximum
+        if total_rejected > 0:
+            self.log(
+                f"[GEO] {zone} : {total_rejected} lieu(x) hors quartier (> {self.config.max_radius_km:.1f} km ou autre ville) filtrés."
+            )
+
+        # Étape 3 : Sélection finale équilibrée et plafonnée au Maximum (jamais tronquée au Minimum)
         final_commodites = deduplicate_and_select(
-            all_candidates, max_commodites=self.config.max_commodites
+            all_valid_candidates, max_commodites=self.config.max_commodites
         )
         self._quartiers_in_context += 1
 
@@ -730,10 +1009,13 @@ class GoogleMapsScraper:
             msg = ""
         elif len(final_commodites) > 0:
             statut = "PARTIAL"
-            msg = f"Seuil minimum ({self.config.min_commodites}) non atteint : {len(final_commodites)} trouvées."
+            msg = (
+                f"Seules {len(final_commodites)} commodité(s) vérifiée(s) dans un rayon de "
+                f"{self.config.max_radius_km:.1f} km (minimum souhaité : {self.config.min_commodites})."
+            )
         else:
             statut = "ERROR"
-            msg = "Aucune commodité trouvée sur Google Maps."
+            msg = f"Aucune commodité vérifiée dans un rayon de {self.config.max_radius_km:.1f} km."
 
         return {
             "ville": ville,

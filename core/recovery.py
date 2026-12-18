@@ -49,6 +49,7 @@ def save_recovery_state(
         "config": {
             "min_commodites": int(config.min_commodites),
             "max_commodites": int(config.max_commodites),
+            "max_radius_km": float(config.max_radius_km),
             "categories": list(config.categories),
             "delay_min": float(config.delay_min),
             "delay_max": float(config.delay_max),
