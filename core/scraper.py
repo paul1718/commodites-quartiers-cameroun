@@ -110,8 +110,8 @@ PIN_COORDS_REGEX = re.compile(r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)")
 class ScraperConfig:
     """Paramètres d'exécution du moteur Playwright."""
 
-    min_commodites: int = 8
-    max_commodites: int = 15
+    min_commodites: int = 5
+    max_commodites: int = 100
     max_radius_km: float = 2.5
     categories: List[str] = field(default_factory=lambda: list(CATEGORIES_CONFIG.keys()))
     delay_min: float = 2.0

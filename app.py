@@ -17,12 +17,15 @@ import streamlit as st
 from core.database import AmenitiesDatabase, normalize_key
 from core.excel_sync import save_progress_to_excel
 from core.recovery import (
+    acquire_worker_lock,
     disable_windows_autostart,
     enable_windows_autostart,
+    get_active_worker_info,
     is_windows_autostart_enabled,
     load_recovery_state,
     mark_recovery_inactive,
     record_completed_key,
+    release_worker_lock,
     save_recovery_state,
 )
 from core.scraper import CATEGORIES_CONFIG, GoogleMapsScraper, ScraperConfig
@@ -103,6 +106,15 @@ class ExtractionRunner:
             self.current_label = "Initialisation de Playwright (Chromium headless)..."
 
         initial_completed = set(completed_keys or [])
+
+        # Acquérir le verrou exclusif avant de démarrer le thread
+        if not acquire_worker_lock("streamlit_ui"):
+            with self.lock:
+                self.is_running = False
+            self.append_log(
+                "[INFO] Une reprise automatique tourne déjà en arrière-plan (verrou actif)."
+            )
+            return
 
         # Enregistrer l'état actif sur disque pour reprise automatique en cas de coupure de courant
         save_recovery_state(
@@ -265,6 +277,7 @@ class ExtractionRunner:
             # Désactiver la reprise automatique uniquement si fin normale ou arrêt demandé par l'utilisateur
             if completed_cleanly or self.stop_event.is_set():
                 mark_recovery_inactive()
+            release_worker_lock()
             with self.lock:
                 self.is_running = False
                 self.just_finished = True
@@ -403,7 +416,8 @@ runner: ExtractionRunner = st.session_state.runner
 if not st.session_state.auto_resume_checked:
     st.session_state.auto_resume_checked = True
     pending = load_recovery_state()
-    if pending and pending.get("active") and not runner.snapshot()["is_running"]:
+    ext_worker = get_active_worker_info()
+    if pending and pending.get("active") and not runner.snapshot()["is_running"] and ext_worker is None:
         saved_pairs = [
             (str(p[0]), str(p[1]))
             for p in pending.get("pairs", [])
@@ -412,8 +426,8 @@ if not st.session_state.auto_resume_checked:
         if saved_pairs:
             cfg_dict = pending.get("config", {})
             recovered_cfg = ScraperConfig(
-                min_commodites=int(cfg_dict.get("min_commodites", 8)),
-                max_commodites=int(cfg_dict.get("max_commodites", 15)),
+                min_commodites=int(cfg_dict.get("min_commodites", 5)),
+                max_commodites=int(cfg_dict.get("max_commodites", 100)),
                 max_radius_km=float(cfg_dict.get("max_radius_km", 2.5)),
                 categories=list(cfg_dict.get("categories") or CATEGORIES_CONFIG.keys()),
                 delay_min=float(cfg_dict.get("delay_min", 2.0)),
@@ -439,7 +453,11 @@ if not st.session_state.auto_resume_checked:
             )
 
 snap = runner.snapshot()
-is_running = bool(snap["is_running"])
+ext_worker_info = get_active_worker_info()
+external_running = (
+    ext_worker_info is not None and int(ext_worker_info.get("pid", 0)) != os.getpid()
+)
+is_running = bool(snap["is_running"]) or external_running
 
 # En-tête principal natif
 st.title(":material/location_city: CamerounMaison — Extracteur de commodités")
@@ -448,7 +466,13 @@ st.caption(
     "Sauvegarde incrémentale Excel & Reprise automatique après coupure de courant"
 )
 
-if st.session_state.resumed_banner:
+if external_running and ext_worker_info:
+    st.info(
+        f"Reprise automatique active en arrière-plan (PID {ext_worker_info.get('pid')}) : "
+        "les résultats s'enregistrent automatiquement dans SQLite et dans votre fichier Excel.",
+        icon=":material/bolt:",
+    )
+elif st.session_state.resumed_banner:
     st.warning(
         "Reprise automatique activée après une interruption/coupure de courant : "
         "l'extraction a redémarré automatiquement là où elle s'était arrêtée.",
@@ -570,7 +594,7 @@ with st.sidebar:
             "Minimum / quartier",
             min_value=1,
             max_value=100,
-            value=8,
+            value=5,
             step=1,
             disabled=is_running,
             key="input_min_commodites",
@@ -580,7 +604,7 @@ with st.sidebar:
             "Maximum / quartier",
             min_value=int(min_commodites),
             max_value=100,
-            value=max(15, int(min_commodites)),
+            value=100,
             step=1,
             disabled=is_running,
             key="input_max_commodites",

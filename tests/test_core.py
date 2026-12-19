@@ -18,9 +18,12 @@ if str(PROJECT_ROOT) not in sys.path:
 from core.database import AmenitiesDatabase, normalize_key
 from core.excel_sync import save_progress_to_excel
 from core.recovery import (
+    acquire_worker_lock,
+    get_active_worker_info,
     load_recovery_state,
     mark_recovery_inactive,
     record_completed_key,
+    release_worker_lock,
     save_recovery_state,
 )
 from core.scraper import (
@@ -424,6 +427,21 @@ class TestExcelSyncAndRecovery(unittest.TestCase):
         loaded_after = load_recovery_state(state_file)
         assert loaded_after is not None
         self.assertFalse(loaded_after["active"])
+
+    def test_defaults_and_worker_lock_lifecycle(self) -> None:
+        default_cfg = ScraperConfig()
+        self.assertEqual(default_cfg.min_commodites, 5)
+        self.assertEqual(default_cfg.max_commodites, 100)
+
+        lock_file = self.tmp_path / "worker.lock"
+        self.assertIsNone(get_active_worker_info(lock_file))
+        self.assertTrue(acquire_worker_lock("unit_test", lock_path=lock_file))
+        info = get_active_worker_info(lock_file)
+        self.assertIsNotNone(info)
+        assert info is not None
+        self.assertEqual(info["source"], "unit_test")
+        release_worker_lock(lock_path=lock_file)
+        self.assertIsNone(get_active_worker_info(lock_file))
 
 
 if __name__ == "__main__":

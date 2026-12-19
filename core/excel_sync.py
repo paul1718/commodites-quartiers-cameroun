@@ -34,7 +34,7 @@ def _find_ville_quartier_columns(columns: List[str]) -> Tuple[str | None, str | 
 def save_progress_to_excel(
     excel_path: str | os.PathLike[str],
     db: AmenitiesDatabase,
-    max_commodites: int = 15,
+    max_commodites: int = 100,
 ) -> Tuple[bool, str]:
     """
     Met à jour le fichier Excel d'origine (.xlsx) au fur et à mesure de l'extraction,

@@ -8,6 +8,7 @@ data/cache_commodites.db-wal
 data/cache_commodites.db-shm
 data/session_state.json
 data/resume.log
+data/*.lock
 data/exports/
 *.tmp.xlsx
 .env

@@ -297,7 +297,7 @@ def generate_description_en(
 
 
 def build_export_dataframe(
-    records: Sequence[Dict[str, Any]], max_commodites: int = 15
+    records: Sequence[Dict[str, Any]], max_commodites: int = 100
 ) -> pd.DataFrame:
     """Construit le DataFrame complet enrichi prêt pour l'export Excel / CSV."""
     max_cols = max(1, int(max_commodites))

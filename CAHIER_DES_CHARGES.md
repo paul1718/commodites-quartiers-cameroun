@@ -30,8 +30,8 @@ L'application doit prendre en entrée un fichier Excel contenant une liste de qu
 L'interface est intégralement en français (`app.py`) et contient :
 1. **Zone d'importation :** Upload d'un fichier `.xlsx` ou `.csv` contenant deux colonnes obligatoires : `Ville` et `Quartier` (insensible à la casse), plus un bouton de chargement rapide du fichier d'exemple (`data/exemple_quartiers.xlsx`).
 2. **Paramètres de configuration :**
-   * **Minimum de commodités par quartier** (`number_input`, défaut : `8`, max : `100`).
-   * **Maximum de commodités par quartier** (`number_input`, défaut : `15`, max : `100`).
+   * **Minimum de commodités par quartier** (`number_input`, défaut : `5`, max : `100`).
+   * **Maximum de commodités par quartier** (`number_input`, défaut : `100`, max : `100`).
    * **Catégories ciblées** (cases à cocher pré-cochées par défaut) :
      * Écoles, lycées et universités
      * Hôpitaux, cliniques et pharmacies
@@ -157,3 +157,6 @@ camerounmaison-amenities/
   * **Sélecteur de fichier Excel Windows natif (`app.py`) :** bouton **« Parcourir le fichier Excel d'origine (.xlsx)… »** (via boîte de dialogue Windows native) permettant d'écrire directement dans le fichier `.xlsx` source sur disque après chaque quartier + bouton **« Ouvrir le dossier »**.
   * **Descriptions FR/EN visibles immédiatement dans Excel (`core/excel_sync.py`, `core/seo_formatter.py`) :** placement des colonnes `Description_Quartier_FR` et `Description_Quartier_EN` juste après `Nb_Commodites` (avant `Commodite_1..Max`).
   * **Fiabilisation de la reprise après coupure de courant (`core/recovery.py`, `resume_if_interrupted.py`) :** encodage **UTF-16LE** du script `CamerounMaison_AutoResume.vbs` (correction du chemin Windows accentué `Commodités`), suivi exact des quartiers traités (`completed_keys`) pour ne jamais re-scraper les villages `PARTIAL`/`ERROR`, et journalisation dans `data/resume.log`.
+* **v1.3.0 (2026-12-19) :**
+  * **Valeurs par défaut mises à jour :** `Minimum / quartier = 5` et `Maximum / quartier = 100` (`app.py`, `core/scraper.py`, `core/excel_sync.py`, `core/seo_formatter.py`).
+  * **Reprise après coupure 100 % autonome (même sans navigateur ouvert) :** ajout d'un verrou PID Windows (`data/worker.lock`), double enregistrement au démarrage Windows (`Startup\CamerounMaison_AutoResume.vbs` UTF-16LE + Tâche planifiée `CamerounMaison_AutoResume` `ONLOGON`), et bascule automatique en mode autonome en arrière-plan dans `resume_if_interrupted.py` si aucun navigateur ne se connecte dans les 20s après redémarrage.
