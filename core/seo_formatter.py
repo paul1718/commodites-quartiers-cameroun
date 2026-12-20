@@ -304,6 +304,7 @@ def build_export_dataframe(
     rows: List[Dict[str, Any]] = []
 
     for rec in records:
+        region = str(rec.get("region") or "").strip()
         ville = str(rec.get("ville") or "").strip()
         quartier = str(rec.get("quartier") or "").strip()
         commodites = rec.get("commodites") or []
@@ -314,8 +315,9 @@ def build_export_dataframe(
                 commodites = []
 
         row: Dict[str, Any] = {
-            "Ville": ville,
-            "Quartier": quartier,
+            "Région": region,
+            "Ville / Commune": ville,
+            "Quartier / Village": quartier,
             "Latitude": rec.get("latitude"),
             "Longitude": rec.get("longitude"),
             "Statut": rec.get("statut", ""),
@@ -340,8 +342,9 @@ def build_export_dataframe(
 
     columns = (
         [
-            "Ville",
-            "Quartier",
+            "Région",
+            "Ville / Commune",
+            "Quartier / Village",
             "Latitude",
             "Longitude",
             "Statut",
@@ -382,7 +385,7 @@ def export_to_excel_bytes(df: pd.DataFrame) -> bytes:
                 ws.column_dimensions[col_letter].width = 40
             elif col_name.startswith("Commodite_"):
                 ws.column_dimensions[col_letter].width = 32
-            elif col_name in ("Ville", "Quartier"):
+            elif col_name in ("Région", "Ville / Commune", "Quartier / Village", "Ville", "Quartier"):
                 ws.column_dimensions[col_letter].width = 22
             else:
                 ws.column_dimensions[col_letter].width = 15

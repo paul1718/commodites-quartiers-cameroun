@@ -309,6 +309,7 @@ class TestSeoFormatter(unittest.TestCase):
     def test_export_dataframe_excel_and_csv(self) -> None:
         records = [
             {
+                "region": "Centre",
                 "ville": "Yaoundé",
                 "quartier": "Bastos",
                 "latitude": 3.892,
@@ -327,6 +328,9 @@ class TestSeoFormatter(unittest.TestCase):
             }
         ]
         df = build_export_dataframe(records, max_commodites=10)
+        self.assertIn("Région", df.columns)
+        self.assertIn("Ville / Commune", df.columns)
+        self.assertIn("Quartier / Village", df.columns)
         self.assertIn("Commodites_JSON", df.columns)
         self.assertIn("Commodite_1", df.columns)
         self.assertIn("Commodite_10", df.columns)
@@ -336,7 +340,8 @@ class TestSeoFormatter(unittest.TestCase):
         xlsx_bytes = export_to_excel_bytes(df)
         self.assertGreater(len(xlsx_bytes), 1000)
         df_reloaded = pd.read_excel(pd.io.common.BytesIO(xlsx_bytes), engine="openpyxl")
-        self.assertEqual(df_reloaded.loc[0, "Quartier"], "Bastos")
+        self.assertEqual(df_reloaded.loc[0, "Région"], "Centre")
+        self.assertEqual(df_reloaded.loc[0, "Quartier / Village"], "Bastos")
 
         csv_bytes = export_to_csv_bytes(df)
         self.assertTrue(csv_bytes.startswith(b"\xef\xbb\xbf"))  # UTF-8 BOM
@@ -356,8 +361,16 @@ class TestExcelSyncAndRecovery(unittest.TestCase):
         excel_path = self.tmp_path / "quartiers_origine.xlsx"
         df_orig = pd.DataFrame(
             [
-                {"Code": "YDE-01", "Ville": "Yaoundé", "Quartier": "Bastos"},
-                {"Code": "YDE-02", "Ville": "Yaoundé", "Quartier": "Odza"},
+                {
+                    "Région": "Centre",
+                    "Ville / Commune": "Yaoundé",
+                    "Quartier / Village": "Bastos",
+                },
+                {
+                    "Région": "Centre",
+                    "Ville / Commune": "Yaoundé",
+                    "Quartier / Village": "Odza",
+                },
             ]
         )
         df_orig.to_excel(excel_path, index=False, engine="openpyxl")
@@ -379,16 +392,19 @@ class TestExcelSyncAndRecovery(unittest.TestCase):
                 }
             ],
             statut="SUCCESS",
+            region="Centre",
         )
 
         ok, msg = save_progress_to_excel(excel_path, self.db, max_commodites=5)
         self.assertTrue(ok, msg)
 
         reloaded = pd.read_excel(excel_path, engine="openpyxl")
-        # Colonne d'origine préservée
-        self.assertIn("Code", reloaded.columns)
-        self.assertEqual(reloaded.loc[0, "Code"], "YDE-01")
-        self.assertEqual(reloaded.loc[1, "Code"], "YDE-02")
+        # Les 3 colonnes d'origine sont préservées
+        self.assertIn("Région", reloaded.columns)
+        self.assertIn("Ville / Commune", reloaded.columns)
+        self.assertIn("Quartier / Village", reloaded.columns)
+        self.assertEqual(reloaded.loc[0, "Région"], "Centre")
+        self.assertEqual(reloaded.loc[1, "Quartier / Village"], "Odza")
         # Bastos enrichi, Odza laissé vide, et descriptions FR/EN placées avant Commodite_1
         self.assertEqual(reloaded.loc[0, "Statut"], "SUCCESS")
         self.assertEqual(int(reloaded.loc[0, "Nb_Commodites"]), 1)

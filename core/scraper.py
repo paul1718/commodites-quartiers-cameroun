@@ -191,14 +191,19 @@ def is_in_cameroon_bounds(lat: Optional[float], lon: Optional[float]) -> bool:
 
 
 def geolocate_via_nominatim(
-    ville: str, quartier: str
+    ville: str, quartier: str, region: str = ""
 ) -> Tuple[Optional[float], Optional[float]]:
     """Géolocalisation gratuite de secours via OpenStreetMap Nominatim (restreint au Cameroun)."""
+    r_clean = str(region or "").strip()
     v_clean = str(ville).strip()
     q_clean = str(quartier).strip()
     queries = []
+    if r_clean and normalize_place_name(q_clean) != normalize_place_name(v_clean):
+        queries.append(f"{q_clean}, {v_clean}, {r_clean}, Cameroon")
     if normalize_place_name(q_clean) != normalize_place_name(v_clean):
         queries.append(f"{q_clean}, {v_clean}, Cameroon")
+    if r_clean:
+        queries.append(f"{q_clean}, {r_clean}, Cameroon")
     queries.append(f"{q_clean}, Cameroon")
     if normalize_place_name(v_clean) != normalize_place_name(q_clean):
         queries.append(f"{v_clean}, Cameroon")
@@ -645,11 +650,12 @@ class GoogleMapsScraper:
         return f"{quartier.strip()}, {ville.strip()}"
 
     def geolocate_quartier(
-        self, ville: str, quartier: str
+        self, ville: str, quartier: str, region: str = ""
     ) -> Tuple[Optional[float], Optional[float]]:
         """Géolocalise précisément le quartier via Google Maps (marqueur !3d/!4d ou @lat,lon), avec secours Nominatim."""
         zone = self._build_zone_label(ville, quartier)
-        query = f"{zone}, Cameroun"
+        r_clean = str(region or "").strip()
+        query = f"{zone}, {r_clean}, Cameroun" if r_clean else f"{zone}, Cameroun"
         url = f"https://www.google.com/maps/search/{quote(query)}?hl=fr"
 
         if self._goto_with_retry(url):
@@ -691,7 +697,7 @@ class GoogleMapsScraper:
                 return last_viewport_coords
 
         # 4. Secours gratuit OpenStreetMap Nominatim (très fiable pour villages et petits quartiers du Cameroun)
-        nom_lat, nom_lon = geolocate_via_nominatim(ville, quartier)
+        nom_lat, nom_lon = geolocate_via_nominatim(ville, quartier, region=region)
         if is_in_cameroon_bounds(nom_lat, nom_lon):
             self.log(f"[GPS-OSM] Coordonnées résolues via OpenStreetMap : {nom_lat}, {nom_lon}")
             return nom_lat, nom_lon
@@ -866,7 +872,9 @@ class GoogleMapsScraper:
             categorie_groupe=categorie_groupe, max_scrolls=max_scrolls
         )
 
-    def extract_quartier(self, ville: str, quartier: str) -> Dict[str, Any]:
+    def extract_quartier(
+        self, ville: str, quartier: str, region: str = ""
+    ) -> Dict[str, Any]:
         """
         Extrait toutes les commodités réelles du quartier (jusqu'à max_commodites,
         au-delà du minimum si disponibles) avec filtrage géographique strict (Haversine).
@@ -877,9 +885,10 @@ class GoogleMapsScraper:
 
         zone = self._build_zone_label(ville, quartier)
         self.log(f"[INFO] Géolocalisation de {zone}...")
-        lat, lon = self.geolocate_quartier(ville, quartier)
+        lat, lon = self.geolocate_quartier(ville, quartier, region=region)
         if self.stop_check():
             return {
+                "region": region,
                 "ville": ville,
                 "quartier": quartier,
                 "latitude": lat,
@@ -1018,6 +1027,7 @@ class GoogleMapsScraper:
             msg = f"Aucune commodité vérifiée dans un rayon de {self.config.max_radius_km:.1f} km."
 
         return {
+            "region": region,
             "ville": ville,
             "quartier": quartier,
             "latitude": lat,

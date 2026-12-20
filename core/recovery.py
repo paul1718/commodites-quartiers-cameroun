@@ -117,7 +117,7 @@ def release_worker_lock(lock_path: Optional[Path] = None) -> None:
 def save_recovery_state(
     active: bool,
     source_excel_path: str,
-    pairs: Sequence[Tuple[str, str]],
+    pairs: Sequence[Sequence[str]],
     config: ScraperConfig,
     save_to_excel: bool = True,
     completed_keys: Optional[Sequence[str]] = None,
@@ -127,11 +127,18 @@ def save_recovery_state(
     target = state_path or SESSION_STATE_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
 
+    normalized_rows: List[List[str]] = []
+    for item in pairs:
+        if len(item) >= 3:
+            normalized_rows.append([str(item[0]), str(item[1]), str(item[2])])
+        elif len(item) == 2:
+            normalized_rows.append(["", str(item[0]), str(item[1])])
+
     payload: Dict[str, Any] = {
         "active": bool(active),
         "source_excel_path": str(source_excel_path or ""),
         "save_to_excel": bool(save_to_excel),
-        "pairs": [[str(v), str(q)] for v, q in pairs],
+        "pairs": normalized_rows,
         "completed_keys": list(completed_keys or []),
         "config": {
             "min_commodites": int(config.min_commodites),

@@ -19,16 +19,33 @@ from core.seo_formatter import (
 )
 
 
-def _find_ville_quartier_columns(columns: List[str]) -> Tuple[str | None, str | None]:
+def find_location_columns(columns: List[str]) -> Tuple[str | None, str | None, str | None]:
+    """
+    Détecte les 3 colonnes attendues (insensible à la casse et aux accents) :
+    - Région
+    - Ville / Commune (ou Ville / Commune)
+    - Quartier / Village (ou Quartier / Village)
+    """
+    region_col = None
     ville_col = None
     quartier_col = None
     for col in columns:
         norm = normalize_key(str(col))
-        if norm == "ville" and ville_col is None:
+        compact = norm.replace("/", " ").replace("-", " ")
+        compact = " ".join(compact.split())
+        if region_col is None and compact in ("region", "regions"):
+            region_col = str(col)
+        elif ville_col is None and (
+            compact in ("ville commune", "ville", "commune", "ville / commune")
+            or ("ville" in compact and "commune" in compact)
+        ):
             ville_col = str(col)
-        elif norm == "quartier" and quartier_col is None:
+        elif quartier_col is None and (
+            compact in ("quartier village", "quartier", "village", "quartier / village")
+            or ("quartier" in compact and "village" in compact)
+        ):
             quartier_col = str(col)
-    return ville_col, quartier_col
+    return region_col, ville_col, quartier_col
 
 
 def save_progress_to_excel(
@@ -52,9 +69,13 @@ def save_progress_to_excel(
     except Exception as exc:
         return False, f"Impossible de relire {target_path.name} ({exc})."
 
-    ville_col, quartier_col = _find_ville_quartier_columns(list(df_orig.columns))
+    region_col, ville_col, quartier_col = find_location_columns(list(df_orig.columns))
     if not ville_col or not quartier_col:
-        return False, f"Colonnes Ville/Quartier introuvables dans {target_path.name}."
+        return (
+            False,
+            f"Colonnes obligatoires introuvables dans {target_path.name} "
+            "(attendues : Région, Ville / Commune, Quartier / Village).",
+        )
 
     # Construire l'index des résultats déjà extraits dans SQLite
     all_records = db.get_all_results()
@@ -150,7 +171,13 @@ def save_progress_to_excel(
                     ws.column_dimensions[col_letter].width = 40
                 elif str(col_name).startswith("Commodite_"):
                     ws.column_dimensions[col_letter].width = 32
-                elif normalize_key(str(col_name)) in ("ville", "quartier"):
+                elif normalize_key(str(col_name)) in (
+                    "region",
+                    "ville",
+                    "ville / commune",
+                    "quartier",
+                    "quartier / village",
+                ):
                     ws.column_dimensions[col_letter].width = 22
                 else:
                     ws.column_dimensions[col_letter].width = 16

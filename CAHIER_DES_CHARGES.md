@@ -28,7 +28,7 @@ L'application doit prendre en entrée un fichier Excel contenant une liste de qu
 
 ### 3.1. Interface Utilisateur (Streamlit)
 L'interface est intégralement en français (`app.py`) et contient :
-1. **Zone d'importation :** Upload d'un fichier `.xlsx` ou `.csv` contenant deux colonnes obligatoires : `Ville` et `Quartier` (insensible à la casse), plus un bouton de chargement rapide du fichier d'exemple (`data/exemple_quartiers.xlsx`).
+1. **Zone d'importation :** Sélecteur Windows natif / upload d'un fichier `.xlsx` ou `.csv` contenant **3 colonnes obligatoires** : `Région`, `Ville / Commune` et `Quartier / Village` (insensible à la casse et aux accents), plus un bouton de chargement rapide du fichier d'exemple (`data/exemple_quartiers.xlsx`).
 2. **Paramètres de configuration :**
    * **Minimum de commodités par quartier** (`number_input`, défaut : `5`, max : `100`).
    * **Maximum de commodités par quartier** (`number_input`, défaut : `100`, max : `100`).
@@ -160,3 +160,4 @@ camerounmaison-amenities/
 * **v1.3.0 (2026-12-19) :**
   * **Valeurs par défaut mises à jour :** `Minimum / quartier = 5` et `Maximum / quartier = 100` (`app.py`, `core/scraper.py`, `core/excel_sync.py`, `core/seo_formatter.py`).
   * **Reprise après coupure 100 % autonome (même sans navigateur ouvert) :** ajout d'un verrou PID Windows (`data/worker.lock`), double enregistrement au démarrage Windows (`Startup\CamerounMaison_AutoResume.vbs` UTF-16LE + Tâche planifiée `CamerounMaison_AutoResume` `ONLOGON`), et bascule automatique en mode autonome en arrière-plan dans `resume_if_interrupted.py` si aucun navigateur ne se connecte dans les 20s après redémarrage.
+* **v1.4.0 (2026-12-20) :** Passage du format d'entrée/sortie Excel à **3 colonnes obligatoires** : `Région`, `Ville / Commune`, `Quartier / Village` (détection insensible à la casse/accents, migration automatique de `cache_commodites.db` avec colonne `region`, contexte `Région` transmis à la géolocalisation Google Maps/Nominatim, et mise à jour de `data/exemple_quartiers.xlsx`).

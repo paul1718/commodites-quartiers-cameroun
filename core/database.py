@@ -55,6 +55,7 @@ class AmenitiesDatabase:
                 """
                 CREATE TABLE IF NOT EXISTS quartiers (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    region TEXT DEFAULT '',
                     ville TEXT NOT NULL,
                     quartier TEXT NOT NULL,
                     ville_norm TEXT NOT NULL,
@@ -70,6 +71,13 @@ class AmenitiesDatabase:
                 );
                 """
             )
+            # Migration douce si une base existante n'a pas encore la colonne region
+            cols = {
+                r["name"]
+                for r in conn.execute("PRAGMA table_info(quartiers);").fetchall()
+            }
+            if "region" not in cols:
+                conn.execute("ALTER TABLE quartiers ADD COLUMN region TEXT DEFAULT '';")
             conn.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_quartiers_lookup
@@ -90,6 +98,7 @@ class AmenitiesDatabase:
 
         return {
             "id": row["id"],
+            "region": row["region"] if "region" in row.keys() and row["region"] else "",
             "ville": row["ville"],
             "quartier": row["quartier"],
             "latitude": row["latitude"],
@@ -135,8 +144,10 @@ class AmenitiesDatabase:
         commodites: List[Dict[str, Any]],
         statut: str,
         message_erreur: str = "",
+        region: str = "",
     ) -> None:
         """Insère ou met à jour un quartier dans SQLite immédiatement."""
+        r_clean = " ".join(str(region or "").strip().split())
         v_clean = " ".join(str(ville).strip().split())
         q_clean = " ".join(str(quartier).strip().split())
         v_norm = normalize_key(v_clean)
@@ -148,12 +159,13 @@ class AmenitiesDatabase:
             conn.execute(
                 """
                 INSERT INTO quartiers (
-                    ville, quartier, ville_norm, quartier_norm,
+                    region, ville, quartier, ville_norm, quartier_norm,
                     latitude, longitude, statut, nb_commodites,
                     commodites_json, message_erreur, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(ville_norm, quartier_norm) DO UPDATE SET
+                    region = CASE WHEN excluded.region != '' THEN excluded.region ELSE quartiers.region END,
                     ville = excluded.ville,
                     quartier = excluded.quartier,
                     latitude = excluded.latitude,
@@ -165,6 +177,7 @@ class AmenitiesDatabase:
                     updated_at = excluded.updated_at;
                 """,
                 (
+                    r_clean,
                     v_clean,
                     q_clean,
                     v_norm,

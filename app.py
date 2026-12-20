@@ -15,7 +15,7 @@ import pandas as pd
 import streamlit as st
 
 from core.database import AmenitiesDatabase, normalize_key
-from core.excel_sync import save_progress_to_excel
+from core.excel_sync import find_location_columns, save_progress_to_excel
 from core.recovery import (
     acquire_worker_lock,
     disable_windows_autostart,
@@ -88,7 +88,7 @@ class ExtractionRunner:
 
     def start(
         self,
-        pairs: List[Tuple[str, str]],
+        entries: List[Tuple[str, str, str]],
         config: ScraperConfig,
         source_excel_path: str = "",
         save_to_excel: bool = True,
@@ -102,7 +102,7 @@ class ExtractionRunner:
             self.is_running = True
             self.just_finished = False
             self.processed = 0
-            self.total = len(pairs)
+            self.total = len(entries)
             self.current_label = "Initialisation de Playwright (Chromium headless)..."
 
         initial_completed = set(completed_keys or [])
@@ -120,7 +120,7 @@ class ExtractionRunner:
         save_recovery_state(
             active=True,
             source_excel_path=source_excel_path,
-            pairs=pairs,
+            pairs=entries,
             config=config,
             save_to_excel=save_to_excel,
             completed_keys=sorted(initial_completed),
@@ -128,7 +128,7 @@ class ExtractionRunner:
 
         prefix = "[REPRISE]" if resumed_after_outage else "[START]"
         self.append_log(
-            f"{prefix} Lancement de l'extraction pour {len(pairs)} quartier(s) "
+            f"{prefix} Lancement de l'extraction pour {len(entries)} quartier(s) "
             f"(Min={config.min_commodites}, Max={config.max_commodites}, "
             f"Délai={config.delay_min:.1f}s-{config.delay_max:.1f}s)."
         )
@@ -139,7 +139,7 @@ class ExtractionRunner:
 
         self.thread = threading.Thread(
             target=self._run_worker,
-            args=(pairs, config, source_excel_path, save_to_excel, initial_completed),
+            args=(entries, config, source_excel_path, save_to_excel, initial_completed),
             daemon=True,
             name="camerounmaison-scraper-worker",
         )
@@ -158,7 +158,7 @@ class ExtractionRunner:
 
     def _run_worker(
         self,
-        pairs: List[Tuple[str, str]],
+        entries: List[Tuple[str, str, str]],
         config: ScraperConfig,
         source_excel_path: str,
         save_to_excel: bool,
@@ -169,7 +169,7 @@ class ExtractionRunner:
         had_cache_hits = False
 
         try:
-            for idx, (ville, quartier) in enumerate(pairs, start=1):
+            for idx, (region, ville, quartier) in enumerate(entries, start=1):
                 if self.stop_event.is_set():
                     self.append_log(
                         "[STOP] Extraction interrompue proprement. État sauvegardé dans SQLite."
@@ -177,7 +177,7 @@ class ExtractionRunner:
                     break
 
                 with self.lock:
-                    self.current_label = f"{quartier}, {ville} ({idx}/{len(pairs)})"
+                    self.current_label = f"{quartier}, {ville} ({idx}/{len(entries)})"
 
                 pair_key = f"{normalize_key(ville)}||{normalize_key(quartier)}"
 
@@ -208,7 +208,7 @@ class ExtractionRunner:
 
                 # 3. Extraction Google Maps
                 try:
-                    result = scraper.extract_quartier(ville, quartier)
+                    result = scraper.extract_quartier(ville, quartier, region=region)
                     statut = result["statut"]
                     commodites = result["commodites"]
 
@@ -222,6 +222,7 @@ class ExtractionRunner:
                             commodites=commodites,
                             statut=statut,
                             message_erreur=result.get("message_erreur", ""),
+                            region=region,
                         )
                         # Sauvegarde immédiate et atomique dans le fichier Excel d'origine
                         if save_to_excel and source_excel_path:
@@ -256,6 +257,7 @@ class ExtractionRunner:
                         commodites=[],
                         statut="ERROR",
                         message_erreur=str(exc),
+                        region=region,
                     )
                     self.append_log(f"[ERR] {quartier}, {ville} : {exc}")
 
@@ -287,7 +289,7 @@ class ExtractionRunner:
 def load_input_dataframe(
     file_bytes: bytes, filename: str
 ) -> Tuple[Optional[pd.DataFrame], Optional[str]]:
-    """Charge un fichier .xlsx ou .csv et valide la présence des colonnes Ville et Quartier."""
+    """Charge un fichier .xlsx ou .csv et valide les 3 colonnes : Région, Ville / Commune, Quartier / Village."""
     ext = Path(filename).suffix.lower()
     try:
         if ext in (".xlsx", ".xls"):
@@ -301,47 +303,61 @@ def load_input_dataframe(
     except Exception as exc:
         return None, f"Impossible de lire le fichier ({exc})."
 
-    # Détection insensible à la casse des colonnes Ville et Quartier
-    col_map: Dict[str, str] = {}
-    for col in df.columns:
-        norm = normalize_key(str(col))
-        if norm == "ville" and "ville" not in col_map:
-            col_map["ville"] = str(col)
-        elif norm == "quartier" and "quartier" not in col_map:
-            col_map["quartier"] = str(col)
+    # Détection insensible à la casse et aux accents des 3 colonnes attendues
+    region_col, ville_col, quartier_col = find_location_columns(list(df.columns))
 
-    missing = [req for req in ("ville", "quartier") if req not in col_map]
+    missing = []
+    if not region_col:
+        missing.append("Région")
+    if not ville_col:
+        missing.append("Ville / Commune")
+    if not quartier_col:
+        missing.append("Quartier / Village")
+
     if missing:
         return (
             None,
-            "Colonnes obligatoires manquantes : Ville et Quartier (insensible à la casse). "
+            f"Colonnes obligatoires manquantes : {', '.join(missing)}. "
+            "Le fichier Excel initial doit contenir les 3 colonnes : "
+            "Région, Ville / Commune, Quartier / Village. "
             f"Colonnes détectées : {', '.join(map(str, df.columns))}",
         )
 
+    assert region_col and ville_col and quartier_col
     cleaned = pd.DataFrame(
         {
-            "Ville": df[col_map["ville"]].astype(str).str.strip(),
-            "Quartier": df[col_map["quartier"]].astype(str).str.strip(),
+            "Région": df[region_col].fillna("").astype(str).str.strip(),
+            "Ville / Commune": df[ville_col].fillna("").astype(str).str.strip(),
+            "Quartier / Village": df[quartier_col].fillna("").astype(str).str.strip(),
         }
     )
     cleaned = cleaned[
-        (cleaned["Ville"] != "")
-        & (cleaned["Quartier"] != "")
-        & (cleaned["Ville"].str.lower() != "nan")
-        & (cleaned["Quartier"].str.lower() != "nan")
+        (cleaned["Ville / Commune"] != "")
+        & (cleaned["Quartier / Village"] != "")
+        & (cleaned["Ville / Commune"].str.lower() != "nan")
+        & (cleaned["Quartier / Village"].str.lower() != "nan")
     ].reset_index(drop=True)
 
     # Dédoublonnage des couples identiques dans le fichier d'entrée
     seen = set()
     unique_rows = []
     for _, row in cleaned.iterrows():
-        key = (normalize_key(row["Ville"]), normalize_key(row["Quartier"]))
+        key = (
+            normalize_key(row["Ville / Commune"]),
+            normalize_key(row["Quartier / Village"]),
+        )
         if key not in seen:
             seen.add(key)
-            unique_rows.append({"Ville": row["Ville"], "Quartier": row["Quartier"]})
+            unique_rows.append(
+                {
+                    "Région": "" if row["Région"].lower() == "nan" else row["Région"],
+                    "Ville / Commune": row["Ville / Commune"],
+                    "Quartier / Village": row["Quartier / Village"],
+                }
+            )
 
     if not unique_rows:
-        return None, "Le fichier ne contient aucune ligne valide (Ville / Quartier)."
+        return None, "Le fichier ne contient aucune ligne valide (Région / Ville / Commune / Quartier / Village)."
 
     return pd.DataFrame(unique_rows), None
 
@@ -418,12 +434,14 @@ if not st.session_state.auto_resume_checked:
     pending = load_recovery_state()
     ext_worker = get_active_worker_info()
     if pending and pending.get("active") and not runner.snapshot()["is_running"] and ext_worker is None:
-        saved_pairs = [
-            (str(p[0]), str(p[1]))
-            for p in pending.get("pairs", [])
-            if isinstance(p, (list, tuple)) and len(p) == 2
-        ]
-        if saved_pairs:
+        saved_entries: List[Tuple[str, str, str]] = []
+        for p in pending.get("pairs", []):
+            if isinstance(p, (list, tuple)):
+                if len(p) >= 3:
+                    saved_entries.append((str(p[0]), str(p[1]), str(p[2])))
+                elif len(p) == 2:
+                    saved_entries.append(("", str(p[0]), str(p[1])))
+        if saved_entries:
             cfg_dict = pending.get("config", {})
             recovered_cfg = ScraperConfig(
                 min_commodites=int(cfg_dict.get("min_commodites", 5)),
@@ -436,7 +454,8 @@ if not st.session_state.auto_resume_checked:
             )
             src_path = str(pending.get("source_excel_path", ""))
             st.session_state.input_df = pd.DataFrame(
-                saved_pairs, columns=["Ville", "Quartier"]
+                saved_entries,
+                columns=["Région", "Ville / Commune", "Quartier / Village"],
             )
             st.session_state.source_excel_path = src_path
             st.session_state.input_filename = (
@@ -444,7 +463,7 @@ if not st.session_state.auto_resume_checked:
             )
             st.session_state.resumed_banner = True
             runner.start(
-                pairs=saved_pairs,
+                entries=saved_entries,
                 config=recovered_cfg,
                 source_excel_path=src_path,
                 save_to_excel=bool(pending.get("save_to_excel", True)),
@@ -667,11 +686,18 @@ with st.sidebar:
 
 # ── Zone principale : KPI & Contrôles ──────────────────────────────────
 input_df: Optional[pd.DataFrame] = st.session_state.input_df
-pairs: List[Tuple[str, str]] = (
-    list(zip(input_df["Ville"].tolist(), input_df["Quartier"].tolist()))
+entries: List[Tuple[str, str, str]] = (
+    list(
+        zip(
+            input_df["Région"].tolist(),
+            input_df["Ville / Commune"].tolist(),
+            input_df["Quartier / Village"].tolist(),
+        )
+    )
     if input_df is not None
     else []
 )
+pairs: List[Tuple[str, str]] = [(v, q) for _, v, q in entries]
 
 stats = db.get_stats()
 k1, k2, k3, k4 = st.columns(4)
@@ -729,7 +755,7 @@ with c_start:
             headless=True,
         )
         runner.start(
-            pairs=pairs,
+            entries=entries,
             config=cfg,
             source_excel_path=st.session_state.source_excel_path,
             save_to_excel=bool(save_to_excel_live),
@@ -834,8 +860,9 @@ def live_monitor_section() -> None:
             max_actual = max((int(r.get("nb_commodites", 0)) for r in records), default=0)
             visible_count = max(1, min(max_actual, int(max_commodites)))
             preview_cols = [
-                "Ville",
-                "Quartier",
+                "Région",
+                "Ville / Commune",
+                "Quartier / Village",
                 "Latitude",
                 "Longitude",
                 "Statut",
@@ -883,7 +910,7 @@ def live_monitor_section() -> None:
         with tab_seo:
             for _, row in export_df.head(10).iterrows():
                 with st.expander(
-                    f"{row['Quartier']} ({row['Ville']}) — {row['Nb_Commodites']} commodités",
+                    f"{row['Quartier / Village']} ({row['Ville / Commune']}) — {row['Nb_Commodites']} commodités",
                     expanded=False,
                 ):
                     st.markdown("**Description FR :**")

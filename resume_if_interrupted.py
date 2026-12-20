@@ -48,11 +48,14 @@ def _run_headless_fallback(state: dict) -> None:
     db = AmenitiesDatabase()
     scraper = None
     try:
-        pairs = [
-            (str(p[0]), str(p[1]))
-            for p in state.get("pairs", [])
-            if isinstance(p, (list, tuple)) and len(p) == 2
-        ]
+        raw_entries = state.get("pairs", [])
+        entries = []
+        for p in raw_entries:
+            if isinstance(p, (list, tuple)):
+                if len(p) >= 3:
+                    entries.append((str(p[0]), str(p[1]), str(p[2])))
+                elif len(p) == 2:
+                    entries.append(("", str(p[0]), str(p[1])))
         completed_keys = set(state.get("completed_keys") or [])
         cfg_dict = state.get("config", {})
         config = ScraperConfig(
@@ -68,11 +71,11 @@ def _run_headless_fallback(state: dict) -> None:
         save_to_excel = bool(state.get("save_to_excel", True))
 
         _log(
-            f"Reprise autonome (sans navigateur) démarrée pour {len(pairs)} quartier(s) "
+            f"Reprise autonome (sans navigateur) démarrée pour {len(entries)} quartier(s) "
             f"(déjà traités : {len(completed_keys)})."
         )
 
-        for idx, (ville, quartier) in enumerate(pairs, start=1):
+        for idx, (region, ville, quartier) in enumerate(entries, start=1):
             pair_key = f"{normalize_key(ville)}||{normalize_key(quartier)}"
             if pair_key in completed_keys or db.is_valid_cache(
                 ville, quartier, config.min_commodites
@@ -85,7 +88,7 @@ def _run_headless_fallback(state: dict) -> None:
                 scraper.start()
 
             try:
-                res = scraper.extract_quartier(ville, quartier)
+                res = scraper.extract_quartier(ville, quartier, region=region)
                 db.save_quartier(
                     ville=ville,
                     quartier=quartier,
@@ -94,6 +97,7 @@ def _run_headless_fallback(state: dict) -> None:
                     commodites=res["commodites"],
                     statut=res["statut"],
                     message_erreur=res.get("message_erreur", ""),
+                    region=region,
                 )
                 record_completed_key(pair_key)
                 if save_to_excel and source_excel_path:
@@ -102,7 +106,7 @@ def _run_headless_fallback(state: dict) -> None:
                     )
                     _log(f"[EXCEL] {msg}" if ok else f"[WARN] {msg}")
                 _log(
-                    f"[OK {idx}/{len(pairs)}] {quartier}, {ville} : "
+                    f"[OK {idx}/{len(entries)}] {quartier}, {ville} : "
                     f"{len(res['commodites'])} commodités ({res['statut']})."
                 )
             except Exception as exc:
@@ -114,9 +118,10 @@ def _run_headless_fallback(state: dict) -> None:
                     commodites=[],
                     statut="ERROR",
                     message_erreur=str(exc),
+                    region=region,
                 )
                 record_completed_key(pair_key)
-                _log(f"[ERR {idx}/{len(pairs)}] {quartier}, {ville} : {exc}")
+                _log(f"[ERR {idx}/{len(entries)}] {quartier}, {ville} : {exc}")
 
         if save_to_excel and source_excel_path:
             save_progress_to_excel(source_excel_path, db, max_commodites=config.max_commodites)

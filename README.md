@@ -4,7 +4,7 @@ Application locale légère pour Windows (optimisée 8 Go RAM) permettant d'extr
 
 ## Fonctionnalités principales
 
-- **Import Excel (`.xlsx`) ou CSV (`.csv`)** avec détection insensible à la casse des colonnes `Ville` et `Quartier` + fichier d'exemple prêt à l'emploi (`data/exemple_quartiers.xlsx`).
+- **Import Excel (`.xlsx`) ou CSV (`.csv`)** avec détection insensible à la casse et aux accents des **3 colonnes obligatoires** : `Région`, `Ville / Commune` et `Quartier / Village` + fichier d'exemple prêt à l'emploi (`data/exemple_quartiers.xlsx`).
 - **Seuils Minimum / Maximum configurables** (défaut : `5` à `100` commodités par quartier) avec élargissement progressif automatique si `< Minimum` et sélection équilibrée multi-catégories si `> Maximum`.
 - **13 catégories de commodités** pré-configurées (écoles/universités, hôpitaux/pharmacies, supermarchés/marchés, banques/GAB, stations-service, restaurants/boulangeries, lieux de culte/carrefours, sécurité : commissariats et brigades de gendarmerie, services administratifs : mairies, sous-préfectures, préfectures, centres des impôts, agences de voyages interurbains, quincailleries et dépôts de matériaux, pressings et blanchisseries, marchés et espaces commerciaux).
 - **Anti-blocage & optimisation 8 Go RAM** : délais aléatoires configurables, User-Agent Windows moderne, acceptation automatique des cookies Google, blocage des ressources lourdes (images/médias/polices), rotation du contexte Chromium tous les 20 quartiers et 2 tentatives automatiques en cas de timeout réseau.
